@@ -1,0 +1,20 @@
+{
+  "scope": "Native binary64 numeric formulas for twelve named SLH-DSA parameter sets. Not source callback execution or a full implementation theorem.",
+  "recovery": "Two original proof sources recovered byte-for-byte; fresh dependency rebuild and replay pending.",
+  "dependency": {
+    "repository": "https://github.com/telescopebrowser/leanjs",
+    "revision": "a2eb688944ab71dbe9f91998ad77eeae8816befc",
+    "vendored": false,
+    "licenseDetected": null
+  },
+  "sources": {
+    "Proofs/Run4ParameterCeilNumeric.lean": "b8aa394af6ad01ba2f05c7a7fa70ee0deb5b7dcf736cbaebc35804d72c77665d",
+    "Proofs/Run4ParameterLengthNumeric.lean": "cea03e017854c5080a7a933cff320c319b811a92859721f632aef63e7f1b7d2a"
+  },
+  "checkpointPolicy": [
+    "Commit after each verified proof slice, and before changing proof strategy.",
+    "Push approved checkpoint commits off-machine; local commits alone are not backups.",
+    "Commit authored sources, pinned dependencies and compact check receipts; exclude build caches and unlicensed dependency source.",
+    "Record incomplete or failed checks explicitly; do not count historical checks as fresh replay."
+  ]
+}
