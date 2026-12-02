@@ -1,0 +1,73 @@
+
+> slh-dsa-ts@0.1.0 proof:check
+> node formal/check.mjs
+
+Pinned specification checksums passed (462724e2b5f8ffe63a2ce76c9b1ab07099c1807b)
+Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+Extracted toInt AST is fresh
+Extraction mutation tests passed: 24
+✔ [2/26] Built Spec.Sha256 (1.0s)
+✔ [4/26] Built Generated.BigIntSubset (1.5s)
+✔ [6/26] Built Generated.ToInt (1.3s)
+✔ [8/26] Built Spec.Shake256 (1.9s)
+✔ [10/26] Built Spec.Sha512 (2.1s)
+✔ [12/26] Built Spec.SlhDsa (1.0s)
+ℹ [14/26] Built Proofs.Framing (1.0s)
+info: Proofs/Framing.lean:127:0: 'TSModel.Framing.toByte_one' does not depend on any axioms
+info: Proofs/Framing.lean:128:0: 'TSModel.Framing.frame_eq_spec' does not depend on any axioms
+info: Proofs/Framing.lean:129:0: 'TSModel.Framing.frame_length' depends on axioms: [propext, Quot.sound]
+info: Proofs/Framing.lean:130:0: 'TSModel.Framing.frame_injective' depends on axioms: [propext]
+info: Proofs/Framing.lean:131:0: 'TSModel.Framing.externalSign_accept' depends on axioms: [propext]
+info: Proofs/Framing.lean:132:0: 'TSModel.Framing.externalSign_reject' depends on axioms: [propext, Quot.sound]
+info: Proofs/Framing.lean:133:0: 'TSModel.Framing.externalVerify_accept' depends on axioms: [propext]
+info: Proofs/Framing.lean:134:0: 'TSModel.Framing.externalVerify_reject' depends on axioms: [propext, Quot.sound]
+info: Proofs/Framing.lean:135:0: 'TSModel.Framing.externalSign_refines' depends on axioms: [propext, Quot.sound]
+info: Proofs/Framing.lean:136:0: 'TSModel.Framing.externalVerify_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [16/26] Built Generated.ToIntCorrect (2.5s)
+info: Generated/ToIntCorrect.lean:38:0: 'TSExtracted.toInt_source_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [18/26] Built Proofs.Loops (2.7s)
+info: Proofs/Loops.lean:231:0: 'Proofs.Loops.indexedLoop_eq_fold' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:232:0: 'Proofs.Loops.indexedLoop_zero_eq_fold' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:233:0: 'Proofs.Loops.indexedLoop_add' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:234:0: 'Proofs.Loops.boundedLoop_eq_indexedLoop' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:235:0: 'Proofs.Loops.chainLoop_eq_spec' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:236:0: 'Proofs.Loops.chain_append' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:237:0: 'Proofs.Loops.treeNode_xmss' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:238:0: 'Proofs.Loops.treeNode_fors' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:239:0: 'Proofs.Loops.skipLast_prefix' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:240:0: 'Proofs.Loops.skipLast_output' depends on axioms: [propext, Quot.sound]
+info: Proofs/Loops.lean:241:0: 'Proofs.Loops.htSignLoop_eq_spec' depends on axioms: [propext, Quot.sound]
+ℹ [20/26] Built Proofs.Parameters (3.3s)
+info: Proofs/Parameters.lean:147:0: 'TSModel.all_twelve_rows' does not depend on any axioms
+info: Proofs/Parameters.lean:148:0: 'TSModel.all_twelve_valid' does not depend on any axioms
+info: Proofs/Parameters.lean:149:0: 'TSModel.all_twelve_lengths' does not depend on any axioms
+info: Proofs/Parameters.lean:150:0: 'TSModel.all_twelve_signature_sizes' does not depend on any axioms
+info: Proofs/Parameters.lean:151:0: 'TSModel.all_twelve_bounds' does not depend on any axioms
+info: Proofs/Parameters.lean:152:0: 'TSModel.all_twelve_tree_indices_need_more_than_53_bits' does not depend on any axioms
+info: Proofs/Parameters.lean:153:0: 'TSModel.digestTree_fits_64_bits' does not depend on any axioms
+info: Proofs/Parameters.lean:154:0: 'TSModel.digestLeaf_fits_9_bits' does not depend on any axioms
+ℹ [22/26] Built Proofs.AxiomAudit (3.0s)
+info: Proofs/AxiomAudit.lean:10:0: Axiom audit passed: 93 public theorems; only propext, Classical.choice, Quot.sound allowed
+✔ [24/26] Built Proofs (1.7s)
+Build completed successfully (26 jobs).
+{
+  "baseline": "passed",
+  "mutants": [
+    {
+      "name": "shift-7",
+      "changedAST": true,
+      "proofReplay": "rejected with unsolved goals or type mismatch",
+      "counterexample": "[1#8, 0#8]",
+      "counterexampleChecked": true,
+      "axioms": "'mutant_is_incorrect' depends on axioms: [propext]"
+    },
+    {
+      "name": "initial-1",
+      "changedAST": true,
+      "proofReplay": "rejected with unsolved goals or type mismatch",
+      "counterexample": "[]",
+      "counterexampleChecked": true,
+      "axioms": "'mutant_is_incorrect' depends on axioms: [propext]"
+    }
+  ]
+}

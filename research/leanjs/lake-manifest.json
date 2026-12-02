@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/telescopebrowser/leanjs",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "a2eb688944ab71dbe9f91998ad77eeae8816befc",
+   "name": "leanjs",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "a2eb688944ab71dbe9f91998ad77eeae8816befc",
+   "inherited": false,
+   "configFile": "lakefile.lean"}],
+ "name": "recovered_slh_numeric",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

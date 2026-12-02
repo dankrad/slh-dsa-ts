@@ -1,0 +1,18 @@
+{
+  "exitCode": 0,
+  "timedOut": false,
+  "wallSeconds": 28.12483525276184,
+  "logBytes": 4701,
+  "logSHA256": "c2b422a6dff1ef546398f8e612181ae1b4715469a37690e0d7af5eb4823b8b6b",
+  "scope": "Saved partial-proof suite only; no claim of full TypeScript SLH-DSA correctness.",
+  "baseCommit": "1a5b550556e5d32c558fa4ba831f3212f3050a3a",
+  "checks": {
+    "specificationPins": "passed",
+    "extractorMutationTests": 24,
+    "publicTheoremAxiomAudit": 93,
+    "negativeProofReplayCounterexamples": 2,
+    "typescriptBuild": "passed",
+    "typescriptTypecheck": "passed",
+    "conformanceSuite": "not rerun"
+  }
+}
