@@ -4,3 +4,4 @@ dist/
 .env*
 reference/
 target/
+formal/.lake/

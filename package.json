@@ -21,7 +21,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "test:rust": "tsx scripts/rust-differential.ts"
+    "test:rust": "tsx scripts/rust-differential.ts",
+    "proof:extract": "node formal/extract/extract-core.mjs --write",
+    "proof:check": "node formal/check.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
