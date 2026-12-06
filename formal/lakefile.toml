@@ -9,7 +9,14 @@ name = "Spec"
 name = "CoreTS"
 
 [[lean_lib]]
+name = "CoreJS"
+
+[[lean_lib]]
 name = "Generated"
 
 [[lean_lib]]
 name = "Proofs"
+
+[[lean_exe]]
+name = "diff_runner"
+root = "DiffRunner"

@@ -61,6 +61,24 @@ def tsBitXor32 (a b : Nat) : TSM Nat :=
   if a < U32_LIMIT ∧ b < U32_LIMIT then .ok (a ^^^ b)
   else .error .overflow
 
+
+structure U64State where
+  hi : List Nat
+  lo : List Nat
+  deriving Repr, DecidableEq
+
+def tsU32 (a : Nat) : TSM Nat :=
+  if a ≤ MAX_SAFE_INT then .ok (a % U32_LIMIT) else .error .overflow
+
+def tsU32Shl (a s : Nat) : TSM Nat :=
+  if a < U32_LIMIT ∧ s < 32 then .ok ((a <<< s) % U32_LIMIT) else .error .invalidShift
+
+def tsU32BitOr (a b : Nat) : TSM Nat :=
+  if a < U32_LIMIT ∧ b < U32_LIMIT then .ok (a ||| b) else .error .overflow
+
+def tsU32BitNot (a : Nat) : TSM Nat :=
+  if a < U32_LIMIT then .ok ((U32_LIMIT - 1) - a) else .error .overflow
+
 def tsClz32 (a : Nat) : TSM Nat :=
   if 0 < a ∧ a < U32_LIMIT then .ok (31 - Nat.log2 a)
   else .error .overflow

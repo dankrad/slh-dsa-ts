@@ -1,8 +1,9 @@
-/** FIPS 205 SLH-DSA public API shell around the verified CoreTS core. */
+/** FIPS 205 SLH-DSA public API shell around the verified CoreTS core and primitives. */
 
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { getParameters, PARAMETER_NAMES, PARAMETERS } from './params.js';
 import type { HashFamily, Parameters, ParameterName } from './params.js';
+import { VERIFIED_PRIMITIVES } from './primitives.js';
 import {
   keygenInternalCore,
   signCore,
@@ -10,9 +11,8 @@ import {
   verifyCore,
   verifyInternalCore,
 } from './core.js';
-import type { Primitives } from './core.js';
 
-export { PARAMETER_NAMES, PARAMETERS, getParameters };
+export { PARAMETER_NAMES, PARAMETERS, getParameters, VERIFIED_PRIMITIVES };
 export type { HashFamily, ParameterName, Parameters };
 
 export interface KeyPair {
@@ -35,19 +35,6 @@ export interface SignOptions {
 
 const EMPTY = new Uint8Array(0);
 
-const NODE_PRIMITIVES: Primitives = Object.freeze({
-  sha256: (data: Uint8Array): Uint8Array => createHash('sha256').update(data).digest(),
-  sha512: (data: Uint8Array): Uint8Array => createHash('sha512').update(data).digest(),
-  shake256: (data: Uint8Array, outLen: number): Uint8Array =>
-    createHash('shake256', { outputLength: outLen }).update(data).digest(),
-  hmacSha256: (key: Uint8Array, data: Uint8Array): Uint8Array =>
-    createHmac('sha256', key).update(data).digest(),
-  hmacSha512: (key: Uint8Array, data: Uint8Array): Uint8Array =>
-    createHmac('sha512', key).update(data).digest(),
-  bytesEqual: (a: Uint8Array, b: Uint8Array): boolean =>
-    a.length === b.length && timingSafeEqual(a, b),
-});
-
 function assertBytes(value: Uint8Array, label: string, length?: number): void {
   if (!(value instanceof Uint8Array)) throw new TypeError(`${label} must be a Uint8Array`);
   if (length !== undefined && value.length !== length) {
@@ -65,7 +52,7 @@ export function keygenInternal(
   assertBytes(skSeed, 'skSeed', p.n);
   assertBytes(skPrf, 'skPrf', p.n);
   assertBytes(pkSeed, 'pkSeed', p.n);
-  return keygenInternalCore(NODE_PRIMITIVES, p, skSeed, skPrf, pkSeed);
+  return keygenInternalCore(VERIFIED_PRIMITIVES, p, skSeed, skPrf, pkSeed);
 }
 
 export function keygen(name: ParameterName): KeyPair {
@@ -85,7 +72,7 @@ export function signInternal(
   const pkSeed = secretKey.subarray(2 * p.n, 3 * p.n);
   const randomness = optRand === undefined ? pkSeed : optRand;
   assertBytes(randomness, 'optRand', p.n);
-  return signInternalCore(NODE_PRIMITIVES, p, message, secretKey, randomness);
+  return signInternalCore(VERIFIED_PRIMITIVES, p, message, secretKey, randomness);
 }
 
 export function sign(
@@ -109,7 +96,7 @@ export function sign(
         ? randomBytes(p.n)
         : options.randomness;
   assertBytes(randomness, 'randomness', p.n);
-  const sig = signCore(NODE_PRIMITIVES, p, message, context, secretKey, randomness);
+  const sig = signCore(VERIFIED_PRIMITIVES, p, message, context, secretKey, randomness);
   if (sig === null) {
     throw new RangeError('context must contain at most 255 bytes');
   }
@@ -131,7 +118,7 @@ export function verifyInternal(
   ) {
     return false;
   }
-  return verifyInternalCore(NODE_PRIMITIVES, p, message, signature, publicKey);
+  return verifyInternalCore(VERIFIED_PRIMITIVES, p, message, signature, publicKey);
 }
 
 export function verify(
@@ -151,5 +138,5 @@ export function verify(
   ) {
     return false;
   }
-  return verifyCore(NODE_PRIMITIVES, p, message, signature, context, publicKey);
+  return verifyCore(VERIFIED_PRIMITIVES, p, message, signature, context, publicKey);
 }

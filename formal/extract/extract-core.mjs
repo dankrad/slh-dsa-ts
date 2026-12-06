@@ -73,6 +73,7 @@ const ADRS_FIELDS = {
 };
 
 const KEYPAIR_FIELDS = { secretKey: 'bytes', publicKey: 'bytes' };
+const U64STATE_FIELDS = { hi: 'nums', lo: 'nums' };
 
 function parseTypeNode(node) {
   assert(node, 'missing type annotation');
@@ -80,6 +81,9 @@ function parseTypeNode(node) {
   if (node.kind === ts.SyntaxKind.BigIntKeyword) return 'bigint';
   if (node.kind === ts.SyntaxKind.BooleanKeyword) return 'boolean';
   if (node.kind === ts.SyntaxKind.StringKeyword) return 'string';
+  if (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.ReadonlyKeyword) {
+    return parseTypeNode(node.type);
+  }
   if (ts.isArrayTypeNode(node)) {
     const elem = parseTypeNode(node.elementType);
     if (elem === 'number') return 'nums';
@@ -102,6 +106,7 @@ function parseTypeNode(node) {
     if (name === 'Primitives') return 'Primitives';
     if (name === 'Adrs') return 'Adrs';
     if (name === 'CoreKeyPair') return 'CoreKeyPair';
+    if (name === 'U64State') return 'U64State';
     if (name === 'HashFamily') return 'family';
     if (name === 'ParameterName') return 'string';
     fail('unsupported type reference ' + name);
@@ -124,6 +129,7 @@ function leanType(t) {
     case 'Primitives': return 'Primitives';
     case 'Adrs': return 'Adrs';
     case 'CoreKeyPair': return 'CoreKeyPair';
+    case 'U64State': return 'U64State';
     default: fail('no Lean type for ' + t);
   }
 }
@@ -172,6 +178,9 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
       if (obj.type === 'CoreKeyPair' && KEYPAIR_FIELDS[prop]) {
         return { type: KEYPAIR_FIELDS[prop], code: obj.code + '.' + prop };
       }
+      if (obj.type === 'U64State' && U64STATE_FIELDS[prop]) {
+        return { type: U64STATE_FIELDS[prop], code: obj.code + '.' + prop };
+      }
       if (obj.type === 'bytes' && prop === 'length') {
         const v = fresh('__len');
         lines.push('let ' + v + ' ← tsBytesLen ' + obj.code);
@@ -217,6 +226,10 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
         const body = Object.keys(KEYPAIR_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
         return { type: 'CoreKeyPair', code: '({ ' + body + ' } : CoreKeyPair)' };
       }
+      if (keys === Object.keys(U64STATE_FIELDS).sort().join(',')) {
+        const body = Object.keys(U64STATE_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
+        return { type: 'U64State', code: '({ ' + body + ' } : U64State)' };
+      }
       if (keys === Object.keys(PARAM_FIELDS).sort().join(',')) {
         const body = Object.keys(PARAM_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
         return { type: 'Parameters', code: '({ ' + body + ' } : Parameters)' };
@@ -227,10 +240,40 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
     if (ts.isArrayLiteralExpression(node)) {
       const elems = node.elements.map((e) => emitExpr(e, env, lines, opts));
       if (elems.length === 0) return { type: 'emptyArr', code: '[]' };
-      assert(elems.every((e) => e.type === 'bytes'), 'array literal must hold Uint8Array elements');
-      return { type: 'bytesArr', code: '[' + elems.map((e) => e.code).join(', ') + ']' };
+      if (elems.every((e) => e.type === 'bytes')) {
+        return { type: 'bytesArr', code: '[' + elems.map((e) => e.code).join(', ') + ']' };
+      }
+      if (elems.every((e) => e.type === 'number')) {
+        return { type: 'nums', code: '[' + elems.map((e) => e.code).join(', ') + ']' };
+      }
+      fail('array literal must hold uniform Uint8Array or number elements');
     }
 
+    if (ts.isConditionalExpression(node)) {
+      const cond = emitExpr(node.condition, env, lines, opts);
+      assert(cond.type === 'boolean', 'ternary condition must be boolean');
+      const tLines = []; const fLines = [];
+      const tv = emitExpr(node.whenTrue, env, tLines, opts);
+      const fv = emitExpr(node.whenFalse, env, fLines, opts);
+      assert(tv.type === fv.type, 'ternary branch type mismatch');
+      const v = fresh('__ite');
+      if (tLines.length === 0 && fLines.length === 0) {
+        lines.push('let ' + v + ' := if ' + cond.code + ' then ' + tv.code + ' else ' + fv.code);
+      } else {
+        const tb = tLines.length === 0 ? 'pure ' + tv.code : 'do ' + tLines.join('; ') + '; pure ' + tv.code;
+        const fb = fLines.length === 0 ? 'pure ' + fv.code : 'do ' + fLines.join('; ') + '; pure ' + fv.code;
+        lines.push('let ' + v + ' ← if ' + cond.code + ' then (' + tb + ') else (' + fb + ')');
+      }
+      return { type: tv.type, code: v };
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.TildeToken) {
+      assert(opts.u32Mode, 'bitwise ~ only allowed inside >>> 0');
+      const a = emitExpr(node.operand, env, lines, opts);
+      assert(a.type === 'number', '~ requires number');
+      const v = fresh('__not');
+      lines.push('let ' + v + ' ← tsU32BitNot ' + a.code);
+      return { type: 'number', code: v };
+    }
     if (ts.isBinaryExpression(node)) {
       const op = node.operatorToken.kind;
       if (
@@ -240,6 +283,13 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
         ts.isNumericLiteral(node.right) && node.right.text === '1'
       ) {
         return { type: 'number', code: opts.heightPrev };
+      }
+      if (op === ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken && ts.isNumericLiteral(node.right) && node.right.text === '0') {
+        const l = emitExpr(node.left, env, lines, { ...opts, u32Mode: true });
+        assert(l.type === 'number', '>>> 0 requires number');
+        const v = fresh('__u32');
+        lines.push('let ' + v + ' ← tsU32 ' + l.code);
+        return { type: 'number', code: v };
       }
       const l = emitExpr(node.left, env, lines, opts);
       const r = emitExpr(node.right, env, lines, opts);
@@ -268,7 +318,8 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
           [ts.SyntaxKind.MinusToken]: 'tsSub',
           [ts.SyntaxKind.AsteriskToken]: 'tsMul',
           [ts.SyntaxKind.PercentToken]: 'tsMod',
-          [ts.SyntaxKind.LessThanLessThanToken]: 'tsShl32',
+          [ts.SyntaxKind.LessThanLessThanToken]: opts.u32Mode ? 'tsU32Shl' : 'tsShl32',
+          [ts.SyntaxKind.BarToken]: opts.u32Mode ? 'tsU32BitOr' : undefined,
           [ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken]: 'tsUshr32',
           [ts.SyntaxKind.AmpersandToken]: 'tsBitAnd32',
           [ts.SyntaxKind.CaretToken]: 'tsBitXor32',
@@ -795,6 +846,47 @@ function extractCore(sourceText) {
   return out.join('\n');
 }
 
+function extractPrimitives(sourceText) {
+  const sf = parseSource('src/primitives.ts', sourceText);
+  const fnSigs = new Map();
+  const constTypes = new Map();
+  const out = [
+    'import CoreTS.Semantics', '',
+    '/-! Auto-generated from src/primitives.ts by formal/extract/extract-core.mjs. Do not edit by hand. -/', '',
+    'set_option linter.unusedVariables false', 'namespace Generated.Primitives', 'open CoreTS', '',
+  ];
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) || ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt)) continue;
+    if (ts.isVariableStatement(stmt)) {
+      const decl = stmt.declarationList.declarations[0];
+      const name = decl.name.text;
+      if (name === 'VERIFIED_PRIMITIVES') continue;
+      const t = parseTypeNode(decl.type);
+      assert(t === 'nums' && ts.isArrayLiteralExpression(decl.initializer), 'top-level primitives const must be readonly number[]');
+      const vals = decl.initializer.elements.map((e) => { assert(ts.isNumericLiteral(e), 'table entry must be numeric literal'); return e.text; });
+      constTypes.set(name, 'nums');
+      out.push('def ' + name + ' : List Nat := [' + vals.join(', ') + ']', '');
+      continue;
+    }
+    if (ts.isFunctionDeclaration(stmt)) {
+      const name = stmt.name.text;
+      assert(!functionCallsSelf(stmt, name), 'unexpected recursion in src/primitives.ts: ' + name);
+      const params = stmt.parameters.map((p) => ({ name: p.name.text, type: parseTypeNode(p.type) }));
+      const ret = parseTypeNode(stmt.type);
+      fnSigs.set(name, { params, ret });
+      const env = new Map(params.map((p) => [p.name, p.type]));
+      const { emitStmts } = makeEmitter(fnSigs, constTypes, name, null);
+      const paramStr = params.map((p) => '(' + p.name + ' : ' + leanType(p.type) + ')').join(' ');
+      out.push('def ' + name + ' ' + paramStr + ' : TSM (' + leanType(ret) + ') := do');
+      out.push(...emitStmts(stmt.body.statements, 0, env, new Set(), new Set(), ret, 2), '');
+      continue;
+    }
+    fail('unsupported top-level statement in src/primitives.ts: ' + ts.SyntaxKind[stmt.kind]);
+  }
+  out.push('end Generated.Primitives', '');
+  return out.join('\n');
+}
+
 function runSelfTest() {
   const paramsSrc = fs.readFileSync(path.join(root, 'src/params.ts'), 'utf8');
   const coreSrc = fs.readFileSync(path.join(root, 'src/core.ts'), 'utf8');
@@ -835,26 +927,32 @@ function main() {
   const mode = process.argv[2] || '--write';
   if (mode === '--self-test') { runSelfTest(); return; }
   const paramsSrc = fs.readFileSync(path.join(root, 'src/params.ts'), 'utf8');
+  const primSrc = fs.readFileSync(path.join(root, 'src/primitives.ts'), 'utf8');
   const coreSrc = fs.readFileSync(path.join(root, 'src/core.ts'), 'utf8');
   const genParams = extractParams(paramsSrc);
+  const genPrims = extractPrimitives(primSrc);
   const genCore = extractCore(coreSrc);
 
   const paramsOut = path.join(root, 'formal/Generated/Params.lean');
+  const primsOut = path.join(root, 'formal/Generated/Primitives.lean');
   const coreOut = path.join(root, 'formal/Generated/Core.lean');
 
   if (mode === '--check') {
     const curParams = fs.existsSync(paramsOut) ? fs.readFileSync(paramsOut, 'utf8') : '';
+    const curPrims = fs.existsSync(primsOut) ? fs.readFileSync(primsOut, 'utf8') : '';
     const curCore = fs.existsSync(coreOut) ? fs.readFileSync(coreOut, 'utf8') : '';
     assert(curParams === genParams, 'formal/Generated/Params.lean is stale; run extract-core.mjs');
+    assert(curPrims === genPrims, 'formal/Generated/Primitives.lean is stale; run extract-core.mjs');
     assert(curCore === genCore, 'formal/Generated/Core.lean is stale; run extract-core.mjs');
-    console.log('CoreTS extraction freshness check passed (Params.lean + Core.lean match src/)');
+    console.log('CoreTS extraction freshness check passed (Params.lean + Primitives.lean + Core.lean match src/)');
     return;
   }
   if (mode === '--write') {
     fs.mkdirSync(path.dirname(paramsOut), { recursive: true });
     fs.writeFileSync(paramsOut, genParams, 'utf8');
+    fs.writeFileSync(primsOut, genPrims, 'utf8');
     fs.writeFileSync(coreOut, genCore, 'utf8');
-    console.log('Extracted formal/Generated/Params.lean (' + genParams.split('\n').length + ' lines) and formal/Generated/Core.lean (' + genCore.split('\n').length + ' lines)');
+    console.log('Extracted Params (' + genParams.split('\n').length + '), Primitives (' + genPrims.split('\n').length + '), Core (' + genCore.split('\n').length + ')');
     return;
   }
   fail('unknown mode ' + mode);

@@ -8,6 +8,9 @@ import Proofs.Hashes
 import Proofs.Wots
 import Proofs.Xmss
 import Proofs.Fors
+import Proofs.SpecRoundTrip
+import Proofs.Primitives
+import Proofs.VerifiedCore
 
 namespace Proofs.SlhDsa
 
@@ -423,5 +426,149 @@ theorem slh_dsa_shake_256s_correct : EndToEndCorrect Generated.Params.SLH_DSA_SH
   mk_end_to_end _ _ shake_256s_matches
 theorem slh_dsa_shake_256f_correct : EndToEndCorrect Generated.Params.SLH_DSA_SHAKE_256F Spec.shake_256f :=
   mk_end_to_end _ _ shake_256f_matches
+
+
+
+/-! ## Self-contained verified-primitives + full 5-function + round-trip completeness theorems -/
+
+/-- Full 5-function functional correctness + round-trip completeness using the verified
+pure-TS cryptographic primitives from \`src/primitives.ts\` (no OpenSSL hash assumption). -/
+def SelfContainedCorrect (genParam : TSM CoreTS.Parameters) (sp : Spec.Params) : Prop :=
+  ∃ p, genParam = .ok p ∧
+    -- 1. Keygen (internal)
+    (∀ skSeed skPrf pkSeed, skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
+      keygenInternalCore Proofs.Primitives.verifiedPrimitives p skSeed skPrf pkSeed =
+        let (sk, pk) := Spec.slhKeygenInternal sp skSeed skPrf pkSeed
+        .ok { secretKey := sk, publicKey := pk }) ∧
+    -- 2. Sign (internal)
+    (∀ msg sk addrnd, msg.length ≤ 2 ^ 47 → sk.length = 4 * sp.n → addrnd.length = sp.n →
+      signInternalCore Proofs.Primitives.verifiedPrimitives p msg sk addrnd =
+        .ok (Spec.slhSignInternal sp msg sk addrnd)) ∧
+    -- 3. Verify (internal)
+    (∀ msg sig pk, msg.length ≤ 2 ^ 47 → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+      verifyInternalCore Proofs.Primitives.verifiedPrimitives p msg sig pk =
+        .ok (Spec.slhVerifyInternal sp msg sig pk)) ∧
+    -- 4. Sign (FIPS 205 pure external with context)
+    (∀ msg ctx sk addrnd, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sk.length = 4 * sp.n → addrnd.length = sp.n →
+      signCore Proofs.Primitives.verifiedPrimitives p msg ctx sk addrnd =
+        .ok (Spec.slhSign sp msg ctx sk addrnd)) ∧
+    -- 5. Verify (FIPS 205 pure external with context)
+    (∀ msg sig ctx pk, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+      verifyCore Proofs.Primitives.verifiedPrimitives p msg sig ctx pk =
+        .ok (Spec.slhVerify sp msg sig ctx pk)) ∧
+    -- 6. End-to-end round-trip completeness (internal)
+    (∀ skSeed skPrf pkSeed msg addrnd,
+      skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
+      msg.length ≤ 2 ^ 47 → addrnd.length = sp.n →
+      ∃ kp sig,
+        keygenInternalCore Proofs.Primitives.verifiedPrimitives p skSeed skPrf pkSeed = .ok kp ∧
+        signInternalCore Proofs.Primitives.verifiedPrimitives p msg kp.secretKey addrnd = .ok sig ∧
+        verifyInternalCore Proofs.Primitives.verifiedPrimitives p msg sig kp.publicKey = .ok true) ∧
+    -- 7. End-to-end round-trip completeness (pure external with context ≤ 255)
+    (∀ skSeed skPrf pkSeed msg ctx addrnd,
+      skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
+      msg.length ≤ 2 ^ 46 → ctx.length ≤ 255 → addrnd.length = sp.n →
+      ∃ kp sig,
+        keygenInternalCore Proofs.Primitives.verifiedPrimitives p skSeed skPrf pkSeed = .ok kp ∧
+        signCore Proofs.Primitives.verifiedPrimitives p msg ctx kp.secretKey addrnd = .ok (some sig) ∧
+        verifyCore Proofs.Primitives.verifiedPrimitives p msg sig ctx kp.publicKey = .ok true)
+
+private theorem mk_self_contained (genParam : TSM CoreTS.Parameters) (sp : Spec.Params)
+    (h : ∃ p, genParam = .ok p ∧ ParamsMatch p sp) : SelfContainedCorrect genParam sp := by
+  rcases h with ⟨p, hok, hm⟩
+  have hn_le := valid_n_le hm.valid
+  have hsb_le := valid_sigBytes_le hm.valid
+  refine ⟨p, hok, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro skSeed skPrf pkSeed h1 _ h3
+    rw [Proofs.VerifiedCore.keygenInternalCore_congr hm skSeed skPrf pkSeed (by omega) (by omega)]
+    exact keygenInternalCore_correct hm skSeed skPrf pkSeed
+  · intro msg sk addrnd hmsg hsk haddr
+    rw [Proofs.VerifiedCore.signInternalCore_congr hm msg sk addrnd hmsg (by omega)]
+    exact signInternalCore_correct hm msg sk addrnd hsk
+  · intro msg sig pk hmsg hsig hpk
+    rw [Proofs.VerifiedCore.verifyInternalCore_congr hm msg sig pk hmsg]
+    exact verifyInternalCore_correct hm msg sig pk hsig hpk
+  · intro msg ctx sk addrnd hmsg hctx hsk haddr
+    rw [Proofs.VerifiedCore.signCore_congr hm msg ctx sk addrnd hmsg (by omega)]
+    exact signCore_correct hm msg ctx sk addrnd hctx hsk
+  · intro msg sig ctx pk hmsg hctx hsig hpk
+    rw [Proofs.VerifiedCore.verifyCore_congr hm msg sig ctx pk hmsg]
+    exact verifyCore_correct hm msg sig ctx pk hctx hsig hpk
+  · intro skSeed skPrf pkSeed msg addrnd h1 h2 h3 hmsg haddr
+    have hkg := Proofs.VerifiedCore.keygenInternalCore_congr hm skSeed skPrf pkSeed (by omega) (by omega)
+    rw [keygenInternalCore_correct hm skSeed skPrf pkSeed] at hkg
+    let kp : CoreKeyPair := { secretKey := (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).1,
+                              publicKey := (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2 }
+    have ⟨hkeyOk, hpk_eq⟩ := Proofs.SpecRoundTrip.keygen_keyOk sp hm.valid skSeed skPrf pkSeed h1 h2 h3
+    have hsk_len : kp.secretKey.length = 4 * sp.n := hkeyOk.1
+    have hpk_len : kp.publicKey.length = 2 * sp.n := by
+      change (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2.length = 2 * sp.n
+      rw [hpk_eq]; unfold Proofs.SpecRoundTrip.skPk
+      simp [hkeyOk.1]; omega
+    have hsign := Proofs.VerifiedCore.signInternalCore_congr hm msg kp.secretKey addrnd hmsg (by omega)
+    rw [signInternalCore_correct hm msg kp.secretKey addrnd hsk_len] at hsign
+    let sig := Spec.slhSignInternal sp msg kp.secretKey addrnd
+    have hrt := Proofs.SpecRoundTrip.slh_complete_internal sp hm.valid msg kp.secretKey addrnd hkeyOk
+    have hsig_len : sig.length = sp.sigBytes := by
+      unfold Spec.slhVerifyInternal at hrt
+      by_cases hne : sig.length ≠ sp.sigBytes
+      · simp [sig, hne] at hrt
+      · exact Classical.not_not.mp hne
+    have hver := Proofs.VerifiedCore.verifyInternalCore_congr hm msg sig kp.publicKey hmsg
+    rw [verifyInternalCore_correct hm msg sig kp.publicKey (by unfold MAX_SAFE_INT; omega) hpk_len] at hver
+    refine ⟨kp, sig, hkg, hsign, ?_⟩
+    rw [hver]; change Except.ok (Spec.slhVerifyInternal sp msg sig (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2) = .ok true
+    rw [hpk_eq]; exact congrArg Except.ok hrt
+  · intro skSeed skPrf pkSeed msg ctx addrnd h1 h2 h3 hmsg hctx haddr
+    have hkg := Proofs.VerifiedCore.keygenInternalCore_congr hm skSeed skPrf pkSeed (by omega) (by omega)
+    rw [keygenInternalCore_correct hm skSeed skPrf pkSeed] at hkg
+    let kp : CoreKeyPair := { secretKey := (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).1,
+                              publicKey := (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2 }
+    have ⟨hkeyOk, hpk_eq⟩ := Proofs.SpecRoundTrip.keygen_keyOk sp hm.valid skSeed skPrf pkSeed h1 h2 h3
+    have hsk_len : kp.secretKey.length = 4 * sp.n := hkeyOk.1
+    have hpk_len : kp.publicKey.length = 2 * sp.n := by
+      change (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2.length = 2 * sp.n
+      rw [hpk_eq]; unfold Proofs.SpecRoundTrip.skPk
+      simp [hkeyOk.1]; omega
+    have hsign := Proofs.VerifiedCore.signCore_congr hm msg ctx kp.secretKey addrnd hmsg (by omega)
+    rw [signCore_correct hm msg ctx kp.secretKey addrnd (by unfold MAX_SAFE_INT; omega) hsk_len] at hsign
+    have ⟨sig, hsig_eq, hrt⟩ := Proofs.SpecRoundTrip.slh_complete sp hm.valid msg ctx kp.secretKey addrnd hctx hkeyOk
+    rw [hsig_eq] at hsign
+    have hsig_len : sig.length = sp.sigBytes := by
+      have hctx_gt : ¬(ctx.length > 255) := by omega
+      simp only [Spec.slhVerify, hctx_gt, ↓reduceIte, Spec.slhVerifyInternal] at hrt
+      by_cases hne : sig.length ≠ sp.sigBytes
+      · simp [hne] at hrt
+      · exact Classical.not_not.mp hne
+    have hver := Proofs.VerifiedCore.verifyCore_congr hm msg sig ctx kp.publicKey hmsg
+    rw [verifyCore_correct hm msg sig ctx kp.publicKey (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega) hpk_len] at hver
+    refine ⟨kp, sig, hkg, hsign, ?_⟩
+    rw [hver]; change Except.ok (Spec.slhVerify sp msg sig ctx (Spec.slhKeygenInternal sp skSeed skPrf pkSeed).2) = .ok true
+    rw [hpk_eq]; exact congrArg Except.ok hrt
+
+theorem slh_dsa_sha2_128s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_128S Spec.sha2_128s :=
+  mk_self_contained _ _ sha2_128s_matches
+theorem slh_dsa_sha2_128f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_128F Spec.sha2_128f :=
+  mk_self_contained _ _ sha2_128f_matches
+theorem slh_dsa_sha2_192s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_192S Spec.sha2_192s :=
+  mk_self_contained _ _ sha2_192s_matches
+theorem slh_dsa_sha2_192f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_192F Spec.sha2_192f :=
+  mk_self_contained _ _ sha2_192f_matches
+theorem slh_dsa_sha2_256s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_256S Spec.sha2_256s :=
+  mk_self_contained _ _ sha2_256s_matches
+theorem slh_dsa_sha2_256f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHA2_256F Spec.sha2_256f :=
+  mk_self_contained _ _ sha2_256f_matches
+theorem slh_dsa_shake_128s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_128S Spec.shake_128s :=
+  mk_self_contained _ _ shake_128s_matches
+theorem slh_dsa_shake_128f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_128F Spec.shake_128f :=
+  mk_self_contained _ _ shake_128f_matches
+theorem slh_dsa_shake_192s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_192S Spec.shake_192s :=
+  mk_self_contained _ _ shake_192s_matches
+theorem slh_dsa_shake_192f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_192F Spec.shake_192f :=
+  mk_self_contained _ _ shake_192f_matches
+theorem slh_dsa_shake_256s_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_256S Spec.shake_256s :=
+  mk_self_contained _ _ shake_256s_matches
+theorem slh_dsa_shake_256f_self_contained : SelfContainedCorrect Generated.Params.SLH_DSA_SHAKE_256F Spec.shake_256f :=
+  mk_self_contained _ _ shake_256f_matches
 
 end Proofs.SlhDsa

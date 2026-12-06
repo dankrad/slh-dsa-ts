@@ -30,5 +30,9 @@ console.log(version.stdout.trim());
 
 run(process.execPath, ['formal/extract/extract-core.mjs', '--check']);
 run(process.execPath, ['formal/extract/extract-core.mjs', '--self-test']);
+run(process.execPath, ['formal/extract/dump-js-ast.mjs', '--check']);
 run('lake', ['build'], formal);
+run('lake', ['build', 'diff_runner'], formal);
+run(process.execPath, ['formal/check-differential.mjs']);
 run(process.execPath, ['formal/extract/replay-negative.mjs']);
+
