@@ -1,5 +1,6 @@
 import CoreJS.EcmaNumbers
 import CoreJS.Syntax
+import Wasm.Host
 
 /-!
 # CoreJS Runnable Big-Step ECMA-262 Interpreter
@@ -164,6 +165,72 @@ def evalBuiltinCall (fn : String) (args : List JSVal) : Option (JSM JSVal) :=
   | "concatNums", [.arr a, .arr b] => some (.ok (.arr (a ++ b)))
   | _, _ => none
 
+/-! ## WebAssembly host-backed primitive calls -/
+
+def wasmErrToJS : Wasm.WasmError → JSError
+  | .outOfFuel => .outOfFuel
+  | .outOfBounds _ _ _ => .rangeError "wasm outOfBounds"
+  | .typeError msg => .typeError msg
+  | _ => .rangeError "wasm error"
+
+def evalWasmHostCall (fuel : Nat) (fn : String) (args : List JSVal) : JSM JSVal :=
+  match fn, args with
+  | "sha256Core", [.bytes msg] =>
+      match Wasm.Host.evalSha256Host fuel msg with
+      | .ok out => .ok (.bytes out)
+      | .error e => .error (wasmErrToJS e)
+  | "sha512Core", [.bytes msg] =>
+      match Wasm.Host.evalSha512Host fuel msg with
+      | .ok out => .ok (.bytes out)
+      | .error e => .error (wasmErrToJS e)
+  | "shake256Core", [.bytes msg, .num fOut] => do
+      let outLen ← asSafeNat fOut
+      match Wasm.Host.evalShake256Host fuel msg outLen with
+      | .ok out => .ok (.bytes out)
+      | .error e => .error (wasmErrToJS e)
+  | "hmacSha256Core", [.bytes key, .bytes msg] =>
+      match Wasm.Host.evalHmacSha256Host fuel key msg with
+      | .ok out => .ok (.bytes out)
+      | .error e => .error (wasmErrToJS e)
+  | "hmacSha512Core", [.bytes key, .bytes msg] =>
+      match Wasm.Host.evalHmacSha512Host fuel key msg with
+      | .ok out => .ok (.bytes out)
+      | .error e => .error (wasmErrToJS e)
+  | "bytesEqualCore", [.bytes a, .bytes b] =>
+      match Wasm.Host.evalBytesEqualHost fuel a b with
+      | .ok eq => .ok (.bool eq)
+      | .error e => .error (wasmErrToJS e)
+  | _, _ => .error (.typeError s!"wasm host call mismatch: {fn}")
+
+theorem evalWasmHostCall_mono {f1 f2 fn args v} (hle : f1 ≤ f2)
+    (h : evalWasmHostCall f1 fn args = .ok v) : evalWasmHostCall f2 fn args = .ok v := by
+  unfold evalWasmHostCall at h ⊢
+  split at h
+  · split at h
+    · rename_i out he; rw [Wasm.Host.evalSha256Host_mono hle he]; exact h
+    · cases h
+  · split at h
+    · rename_i out he; rw [Wasm.Host.evalSha512Host_mono hle he]; exact h
+    · cases h
+  · simp only [bind, Except.bind] at h ⊢
+    cases hs : asSafeNat _ with
+    | error _ => rw [hs] at h; cases h
+    | ok outLen =>
+      simp only [hs] at h ⊢
+      split at h
+      · rename_i out he; rw [Wasm.Host.evalShake256Host_mono hle he]; exact h
+      · cases h
+  · split at h
+    · rename_i out he; rw [Wasm.Host.evalHmacSha256Host_mono hle he]; exact h
+    · cases h
+  · split at h
+    · rename_i out he; rw [Wasm.Host.evalHmacSha512Host_mono hle he]; exact h
+    · cases h
+  · split at h
+    · rename_i eq he; rw [Wasm.Host.evalBytesEqualHost_mono hle he]; exact h
+    · cases h
+  · cases h
+
 /-! ## Fuel-bounded big-step evaluator -/
 
 inductive StmtRes where
@@ -191,7 +258,9 @@ def evalExpr (prog : Program) (globals : Env) : Nat → Env → Expr → JSM JSV
           | none =>
             match lookupFn prog.fns name with
             | some _ => .ok (.fnRef name)
-            | none => .error (.unboundVar name)
+            | none =>
+              if Wasm.Host.isWasmHostFn name then .ok (.fnRef name)
+              else .error (.unboundVar name)
     | .arr elems => do
         let vs ← evalExprList prog globals fuel env elems
         .ok (.arr vs)
@@ -363,7 +432,9 @@ def evalCall (prog : Program) (globals : Env) : Nat → String → List JSVal �
   | 0, _, _ => .error .outOfFuel
   | fuel + 1, fnName, args =>
       match lookupFn prog.fns fnName with
-      | none => .error (.unboundFn fnName)
+      | none =>
+          if Wasm.Host.isWasmHostFn fnName then evalWasmHostCall fuel fnName args
+          else .error (.unboundFn fnName)
       | some f =>
           if f.params.length == args.length then
             let initEnv := (f.params.zip args).reverse
@@ -637,7 +708,12 @@ theorem eval_mono_all (prog : Program) (globals : Env) : ∀ (fuel : Nat),
         have hle' : fuel ≤ fuel' := by omega
         simp only [evalCall] at hok ⊢
         cases hfn : lookupFn prog.fns fn with
-        | none => rw [hfn] at hok; cases hok
+        | none =>
+          rw [hfn] at hok
+          by_cases hw : Wasm.Host.isWasmHostFn fn = true
+          · simp only [hw, ↓reduceIte] at hok ⊢
+            exact evalWasmHostCall_mono hle' hok
+          · simp only [hw] at hok; cases hok
         | some f =>
           rw [hfn] at hok
           by_cases har : (f.params.length == args.length) = true

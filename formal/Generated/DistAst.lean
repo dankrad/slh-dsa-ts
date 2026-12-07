@@ -24,187 +24,6 @@ def fn_buildParameters : FnDef :=
       .ret (.obj [("name", .var "name"), ("family", .var "family"), ("n", .var "n"), ("h", .var "h"), ("d", .var "d"), ("hp", .var "hp"), ("a", .var "a"), ("k", .var "k"), ("lgw", .var "lgw"), ("w", .var "w"), ("m", .var "m"), ("len1", .var "len1"), ("len2", .var "len2"), ("len", .var "len"), ("mdBytes", .var "mdBytes"), ("treeBytes", .var "treeBytes"), ("leafBytes", .var "leafBytes"), ("forsSignatureBytes", .var "forsSignatureBytes"), ("xmssSignatureBytes", .var "xmssSignatureBytes"), ("signatureBytes", .var "signatureBytes"), ("publicKeyBytes", .var "publicKeyBytes"), ("secretKeyBytes", .var "secretKeyBytes")])
     ] }
 
-def fn_rotr32 : FnDef :=
-  { name := "rotr32", params := ["x", "r"], body := [
-      .ret (.binop .ushr (.binop .bitOr (.binop .ushr (.var "x") (.var "r")) (.binop .shl (.var "x") (.binop .sub (.num 32) (.var "r")))) (.num 0))
-    ] }
-
-def fn_primToByteBig : FnDef :=
-  { name := "primToByteBig", params := ["value", "len"], body := [
-      .decl "out" (.arr []),
-      .forRange "i" (.var "len") [.decl "shift" (.call "BigInt" [(.binop .mul (.binop .sub (.binop .sub (.var "len") (.num 1)) (.var "i")) (.num 8))]), .push "out" (.call "Number" [(.binop .bitAnd (.binop .shr (.var "value") (.var "shift")) (.big 255))])],
-      .ret (.call "bytesFromNumbers" [(.var "out")])
-    ] }
-
-def fn_sha256Pad : FnDef :=
-  { name := "sha256Pad", params := ["msg"], body := [
-      .decl "padZero" (.binop .mod (.binop .sub (.num 119) (.binop .mod (.prop (.var "msg") "length") (.num 64))) (.num 64)),
-      .decl "bitLen" (.binop .shl (.call "BigInt" [(.prop (.var "msg") "length")]) (.big 3)),
-      .ret (.call "concat" [(.arr [(.var "msg"), (.call "bytesFromNumbers" [(.arr [(.num 128)])]), (.call "zeroBytes" [(.var "padZero")]), (.call "primToByteBig" [(.var "bitLen"), (.num 8)])])])
-    ] }
-
-def fn_sha256Compress : FnDef :=
-  { name := "sha256Compress", params := ["st", "block"], body := [
-      .decl "w" (.arr []),
-      .forRange "i" (.num 16) [.decl "j" (.binop .mul (.num 4) (.var "i")), .push "w" (.binop .ushr (.binop .bitOr (.binop .bitOr (.binop .bitOr (.binop .shl (.index (.var "block") (.var "j")) (.num 24)) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 1))) (.num 16))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 2))) (.num 8))) (.index (.var "block") (.binop .add (.var "j") (.num 3)))) (.num 0))],
-      .forRange "t" (.num 48) [.decl "idx" (.binop .add (.var "t") (.num 16)), .decl "x" (.index (.var "w") (.binop .sub (.var "idx") (.num 15))), .decl "y" (.index (.var "w") (.binop .sub (.var "idx") (.num 2))), .decl "s0" (.binop .ushr (.binop .bitXor (.binop .bitXor (.call "rotr32" [(.var "x"), (.num 7)]) (.call "rotr32" [(.var "x"), (.num 18)])) (.binop .ushr (.var "x") (.num 3))) (.num 0)), .decl "s1" (.binop .ushr (.binop .bitXor (.binop .bitXor (.call "rotr32" [(.var "y"), (.num 17)]) (.call "rotr32" [(.var "y"), (.num 19)])) (.binop .ushr (.var "y") (.num 10))) (.num 0)), .push "w" (.binop .ushr (.binop .add (.binop .add (.binop .add (.var "s1") (.index (.var "w") (.binop .sub (.var "idx") (.num 7)))) (.var "s0")) (.index (.var "w") (.binop .sub (.var "idx") (.num 16)))) (.num 0))],
-      .decl "a" (.index (.var "st") (.num 0)),
-      .decl "b" (.index (.var "st") (.num 1)),
-      .decl "c" (.index (.var "st") (.num 2)),
-      .decl "d" (.index (.var "st") (.num 3)),
-      .decl "e" (.index (.var "st") (.num 4)),
-      .decl "f" (.index (.var "st") (.num 5)),
-      .decl "g" (.index (.var "st") (.num 6)),
-      .decl "h" (.index (.var "st") (.num 7)),
-      .forRange "t" (.num 64) [.decl "S1" (.binop .ushr (.binop .bitXor (.binop .bitXor (.call "rotr32" [(.var "e"), (.num 6)]) (.call "rotr32" [(.var "e"), (.num 11)])) (.call "rotr32" [(.var "e"), (.num 25)])) (.num 0)), .decl "ch" (.binop .ushr (.binop .bitXor (.binop .bitAnd (.var "e") (.var "f")) (.binop .bitAnd (.binop .ushr (.unop .bitNot (.var "e")) (.num 0)) (.var "g"))) (.num 0)), .decl "t1" (.binop .ushr (.binop .add (.binop .add (.binop .add (.binop .add (.var "h") (.var "S1")) (.var "ch")) (.index (.var "K256") (.var "t"))) (.index (.var "w") (.var "t"))) (.num 0)), .decl "S0" (.binop .ushr (.binop .bitXor (.binop .bitXor (.call "rotr32" [(.var "a"), (.num 2)]) (.call "rotr32" [(.var "a"), (.num 13)])) (.call "rotr32" [(.var "a"), (.num 22)])) (.num 0)), .decl "maj" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitAnd (.var "a") (.var "b")) (.binop .bitAnd (.var "a") (.var "c"))) (.binop .bitAnd (.var "b") (.var "c"))) (.num 0)), .decl "t2" (.binop .ushr (.binop .add (.var "S0") (.var "maj")) (.num 0)), .assign "h" (.var "g"), .assign "g" (.var "f"), .assign "f" (.var "e"), .assign "e" (.binop .ushr (.binop .add (.var "d") (.var "t1")) (.num 0)), .assign "d" (.var "c"), .assign "c" (.var "b"), .assign "b" (.var "a"), .assign "a" (.binop .ushr (.binop .add (.var "t1") (.var "t2")) (.num 0))],
-      .ret (.arr [(.binop .ushr (.binop .add (.index (.var "st") (.num 0)) (.var "a")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 1)) (.var "b")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 2)) (.var "c")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 3)) (.var "d")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 4)) (.var "e")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 5)) (.var "f")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 6)) (.var "g")) (.num 0)), (.binop .ushr (.binop .add (.index (.var "st") (.num 7)) (.var "h")) (.num 0))])
-    ] }
-
-def fn_sha256Core : FnDef :=
-  { name := "sha256Core", params := ["msg"], body := [
-      .decl "p" (.call "sha256Pad" [(.var "msg")]),
-      .decl "st" (.var "H256"),
-      .decl "blocks" (.mcall (.var "Math") "floor" [(.binop .div (.prop (.var "p") "length") (.num 64))]),
-      .forRange "k" (.var "blocks") [.assign "st" (.call "sha256Compress" [(.var "st"), (.call "sliceBytes" [(.var "p"), (.binop .mul (.num 64) (.var "k")), (.binop .add (.binop .mul (.num 64) (.var "k")) (.num 64))])])],
-      .decl "chunks" (.arr []),
-      .forRange "i" (.num 8) [.decl "v" (.index (.var "st") (.var "i")), .push "chunks" (.call "bytesFromNumbers" [(.arr [(.binop .bitAnd (.binop .ushr (.var "v") (.num 24)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "v") (.num 16)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "v") (.num 8)) (.num 255)), (.binop .bitAnd (.var "v") (.num 255))])])],
-      .ret (.call "concat" [(.var "chunks")])
-    ] }
-
-def fn_sha512Pad : FnDef :=
-  { name := "sha512Pad", params := ["msg"], body := [
-      .decl "padZero" (.binop .mod (.binop .sub (.num 239) (.binop .mod (.prop (.var "msg") "length") (.num 128))) (.num 128)),
-      .decl "bitLen" (.binop .shl (.call "BigInt" [(.prop (.var "msg") "length")]) (.big 3)),
-      .ret (.call "concat" [(.arr [(.var "msg"), (.call "bytesFromNumbers" [(.arr [(.num 128)])]), (.call "zeroBytes" [(.var "padZero")]), (.call "primToByteBig" [(.var "bitLen"), (.num 16)])])])
-    ] }
-
-def fn_sha512Compress : FnDef :=
-  { name := "sha512Compress", params := ["stHi", "stLo", "block"], body := [
-      .decl "wHi" (.arr []),
-      .decl "wLo" (.arr []),
-      .forRange "i" (.num 16) [.decl "j" (.binop .mul (.num 8) (.var "i")), .push "wHi" (.binop .ushr (.binop .bitOr (.binop .bitOr (.binop .bitOr (.binop .shl (.index (.var "block") (.var "j")) (.num 24)) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 1))) (.num 16))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 2))) (.num 8))) (.index (.var "block") (.binop .add (.var "j") (.num 3)))) (.num 0)), .push "wLo" (.binop .ushr (.binop .bitOr (.binop .bitOr (.binop .bitOr (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 4))) (.num 24)) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 5))) (.num 16))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 6))) (.num 8))) (.index (.var "block") (.binop .add (.var "j") (.num 7)))) (.num 0))],
-      .forRange "t" (.num 64) [.decl "idx" (.binop .add (.var "t") (.num 16)), .decl "xh" (.index (.var "wHi") (.binop .sub (.var "idx") (.num 15))), .decl "xl" (.index (.var "wLo") (.binop .sub (.var "idx") (.num 15))), .decl "s0h" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "xh") (.num 1)) (.binop .shl (.var "xl") (.num 31))) (.binop .bitOr (.binop .ushr (.var "xh") (.num 8)) (.binop .shl (.var "xl") (.num 24)))) (.binop .ushr (.var "xh") (.num 7))) (.num 0)), .decl "s0l" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "xl") (.num 1)) (.binop .shl (.var "xh") (.num 31))) (.binop .bitOr (.binop .ushr (.var "xl") (.num 8)) (.binop .shl (.var "xh") (.num 24)))) (.binop .bitOr (.binop .ushr (.var "xl") (.num 7)) (.binop .shl (.var "xh") (.num 25)))) (.num 0)), .decl "yh" (.index (.var "wHi") (.binop .sub (.var "idx") (.num 2))), .decl "yl" (.index (.var "wLo") (.binop .sub (.var "idx") (.num 2))), .decl "s1h" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "yh") (.num 19)) (.binop .shl (.var "yl") (.num 13))) (.binop .bitOr (.binop .ushr (.var "yl") (.num 29)) (.binop .shl (.var "yh") (.num 3)))) (.binop .ushr (.var "yh") (.num 6))) (.num 0)), .decl "s1l" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "yl") (.num 19)) (.binop .shl (.var "yh") (.num 13))) (.binop .bitOr (.binop .ushr (.var "yh") (.num 29)) (.binop .shl (.var "yl") (.num 3)))) (.binop .bitOr (.binop .ushr (.var "yl") (.num 6)) (.binop .shl (.var "yh") (.num 26)))) (.num 0)), .decl "loSum" (.binop .add (.binop .add (.binop .add (.var "s1l") (.index (.var "wLo") (.binop .sub (.var "idx") (.num 7)))) (.var "s0l")) (.index (.var "wLo") (.binop .sub (.var "idx") (.num 16)))), .decl "carry" (.mcall (.var "Math") "floor" [(.binop .div (.var "loSum") (.num 4294967296))]), .push "wLo" (.binop .ushr (.var "loSum") (.num 0)), .push "wHi" (.binop .ushr (.binop .add (.binop .add (.binop .add (.binop .add (.var "s1h") (.index (.var "wHi") (.binop .sub (.var "idx") (.num 7)))) (.var "s0h")) (.index (.var "wHi") (.binop .sub (.var "idx") (.num 16)))) (.var "carry")) (.num 0))],
-      .decl "ah" (.index (.var "stHi") (.num 0)),
-      .decl "al" (.index (.var "stLo") (.num 0)),
-      .decl "bh" (.index (.var "stHi") (.num 1)),
-      .decl "bl" (.index (.var "stLo") (.num 1)),
-      .decl "ch" (.index (.var "stHi") (.num 2)),
-      .decl "cl" (.index (.var "stLo") (.num 2)),
-      .decl "dh" (.index (.var "stHi") (.num 3)),
-      .decl "dl" (.index (.var "stLo") (.num 3)),
-      .decl "eh" (.index (.var "stHi") (.num 4)),
-      .decl "el" (.index (.var "stLo") (.num 4)),
-      .decl "fh" (.index (.var "stHi") (.num 5)),
-      .decl "fl" (.index (.var "stLo") (.num 5)),
-      .decl "gh" (.index (.var "stHi") (.num 6)),
-      .decl "gl" (.index (.var "stLo") (.num 6)),
-      .decl "hh" (.index (.var "stHi") (.num 7)),
-      .decl "hl" (.index (.var "stLo") (.num 7)),
-      .forRange "t" (.num 80) [.decl "S1h" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "eh") (.num 14)) (.binop .shl (.var "el") (.num 18))) (.binop .bitOr (.binop .ushr (.var "eh") (.num 18)) (.binop .shl (.var "el") (.num 14)))) (.binop .bitOr (.binop .ushr (.var "el") (.num 9)) (.binop .shl (.var "eh") (.num 23)))) (.num 0)), .decl "S1l" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "el") (.num 14)) (.binop .shl (.var "eh") (.num 18))) (.binop .bitOr (.binop .ushr (.var "el") (.num 18)) (.binop .shl (.var "eh") (.num 14)))) (.binop .bitOr (.binop .ushr (.var "eh") (.num 9)) (.binop .shl (.var "el") (.num 23)))) (.num 0)), .decl "chh" (.binop .ushr (.binop .bitXor (.binop .bitAnd (.var "eh") (.var "fh")) (.binop .bitAnd (.binop .ushr (.unop .bitNot (.var "eh")) (.num 0)) (.var "gh"))) (.num 0)), .decl "chl" (.binop .ushr (.binop .bitXor (.binop .bitAnd (.var "el") (.var "fl")) (.binop .bitAnd (.binop .ushr (.unop .bitNot (.var "el")) (.num 0)) (.var "gl"))) (.num 0)), .decl "t1lSum" (.binop .add (.binop .add (.binop .add (.binop .add (.var "hl") (.var "S1l")) (.var "chl")) (.index (.var "K512_LO") (.var "t"))) (.index (.var "wLo") (.var "t"))), .decl "t1l" (.binop .ushr (.var "t1lSum") (.num 0)), .decl "t1h" (.binop .ushr (.binop .add (.binop .add (.binop .add (.binop .add (.binop .add (.var "hh") (.var "S1h")) (.var "chh")) (.index (.var "K512_HI") (.var "t"))) (.index (.var "wHi") (.var "t"))) (.mcall (.var "Math") "floor" [(.binop .div (.var "t1lSum") (.num 4294967296))])) (.num 0)), .decl "S0h" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "ah") (.num 28)) (.binop .shl (.var "al") (.num 4))) (.binop .bitOr (.binop .ushr (.var "al") (.num 2)) (.binop .shl (.var "ah") (.num 30)))) (.binop .bitOr (.binop .ushr (.var "al") (.num 7)) (.binop .shl (.var "ah") (.num 25)))) (.num 0)), .decl "S0l" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitOr (.binop .ushr (.var "al") (.num 28)) (.binop .shl (.var "ah") (.num 4))) (.binop .bitOr (.binop .ushr (.var "ah") (.num 2)) (.binop .shl (.var "al") (.num 30)))) (.binop .bitOr (.binop .ushr (.var "ah") (.num 7)) (.binop .shl (.var "al") (.num 25)))) (.num 0)), .decl "majh" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitAnd (.var "ah") (.var "bh")) (.binop .bitAnd (.var "ah") (.var "ch"))) (.binop .bitAnd (.var "bh") (.var "ch"))) (.num 0)), .decl "majl" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitAnd (.var "al") (.var "bl")) (.binop .bitAnd (.var "al") (.var "cl"))) (.binop .bitAnd (.var "bl") (.var "cl"))) (.num 0)), .decl "t2lSum" (.binop .add (.var "S0l") (.var "majl")), .decl "t2l" (.binop .ushr (.var "t2lSum") (.num 0)), .decl "t2h" (.binop .ushr (.binop .add (.binop .add (.var "S0h") (.var "majh")) (.mcall (.var "Math") "floor" [(.binop .div (.var "t2lSum") (.num 4294967296))])) (.num 0)), .decl "newElSum" (.binop .add (.var "dl") (.var "t1l")), .decl "newAlSum" (.binop .add (.var "t1l") (.var "t2l")), .assign "hh" (.var "gh"), .assign "hl" (.var "gl"), .assign "gh" (.var "fh"), .assign "gl" (.var "fl"), .assign "fh" (.var "eh"), .assign "fl" (.var "el"), .assign "el" (.binop .ushr (.var "newElSum") (.num 0)), .assign "eh" (.binop .ushr (.binop .add (.binop .add (.var "dh") (.var "t1h")) (.mcall (.var "Math") "floor" [(.binop .div (.var "newElSum") (.num 4294967296))])) (.num 0)), .assign "dh" (.var "ch"), .assign "dl" (.var "cl"), .assign "ch" (.var "bh"), .assign "cl" (.var "bl"), .assign "bh" (.var "ah"), .assign "bl" (.var "al"), .assign "al" (.binop .ushr (.var "newAlSum") (.num 0)), .assign "ah" (.binop .ushr (.binop .add (.binop .add (.var "t1h") (.var "t2h")) (.mcall (.var "Math") "floor" [(.binop .div (.var "newAlSum") (.num 4294967296))])) (.num 0))],
-      .decl "addH" (.arr [(.var "ah"), (.var "bh"), (.var "ch"), (.var "dh"), (.var "eh"), (.var "fh"), (.var "gh"), (.var "hh")]),
-      .decl "addL" (.arr [(.var "al"), (.var "bl"), (.var "cl"), (.var "dl"), (.var "el"), (.var "fl"), (.var "gl"), (.var "hl")]),
-      .decl "outHi" (.arr []),
-      .decl "outLo" (.arr []),
-      .forRange "i" (.num 8) [.decl "s" (.binop .add (.index (.var "stLo") (.var "i")) (.index (.var "addL") (.var "i"))), .push "outLo" (.binop .ushr (.var "s") (.num 0)), .push "outHi" (.binop .ushr (.binop .add (.binop .add (.index (.var "stHi") (.var "i")) (.index (.var "addH") (.var "i"))) (.mcall (.var "Math") "floor" [(.binop .div (.var "s") (.num 4294967296))])) (.num 0))],
-      .ret (.obj [("hi", (.var "outHi")), ("lo", (.var "outLo"))])
-    ] }
-
-def fn_sha512Core : FnDef :=
-  { name := "sha512Core", params := ["msg"], body := [
-      .decl "p" (.call "sha512Pad" [(.var "msg")]),
-      .decl "stHi" (.var "H512_HI"),
-      .decl "stLo" (.var "H512_LO"),
-      .decl "blocks" (.mcall (.var "Math") "floor" [(.binop .div (.prop (.var "p") "length") (.num 128))]),
-      .forRange "k" (.var "blocks") [.decl "nxt" (.call "sha512Compress" [(.var "stHi"), (.var "stLo"), (.call "sliceBytes" [(.var "p"), (.binop .mul (.num 128) (.var "k")), (.binop .add (.binop .mul (.num 128) (.var "k")) (.num 128))])]), .assign "stHi" (.prop (.var "nxt") "hi"), .assign "stLo" (.prop (.var "nxt") "lo")],
-      .decl "chunks" (.arr []),
-      .forRange "i" (.num 8) [.decl "h" (.index (.var "stHi") (.var "i")), .decl "l" (.index (.var "stLo") (.var "i")), .push "chunks" (.call "bytesFromNumbers" [(.arr [(.binop .bitAnd (.binop .ushr (.var "h") (.num 24)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "h") (.num 16)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "h") (.num 8)) (.num 255)), (.binop .bitAnd (.var "h") (.num 255)), (.binop .bitAnd (.binop .ushr (.var "l") (.num 24)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "l") (.num 16)) (.num 255)), (.binop .bitAnd (.binop .ushr (.var "l") (.num 8)) (.num 255)), (.binop .bitAnd (.var "l") (.num 255))])])],
-      .ret (.call "concat" [(.var "chunks")])
-    ] }
-
-def fn_keccakRound : FnDef :=
-  { name := "keccakRound", params := ["hi", "lo", "r"], body := [
-      .decl "cHi" (.arr []),
-      .decl "cLo" (.arr []),
-      .forRange "x" (.num 5) [.push "cHi" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitXor (.binop .bitXor (.index (.var "hi") (.var "x")) (.index (.var "hi") (.binop .add (.var "x") (.num 5)))) (.index (.var "hi") (.binop .add (.var "x") (.num 10)))) (.index (.var "hi") (.binop .add (.var "x") (.num 15)))) (.index (.var "hi") (.binop .add (.var "x") (.num 20)))) (.num 0)), .push "cLo" (.binop .ushr (.binop .bitXor (.binop .bitXor (.binop .bitXor (.binop .bitXor (.index (.var "lo") (.var "x")) (.index (.var "lo") (.binop .add (.var "x") (.num 5)))) (.index (.var "lo") (.binop .add (.var "x") (.num 10)))) (.index (.var "lo") (.binop .add (.var "x") (.num 15)))) (.index (.var "lo") (.binop .add (.var "x") (.num 20)))) (.num 0))],
-      .decl "dHi" (.arr []),
-      .decl "dLo" (.arr []),
-      .forRange "x" (.num 5) [.decl "x4" (.binop .mod (.binop .add (.var "x") (.num 4)) (.num 5)), .decl "x1" (.binop .mod (.binop .add (.var "x") (.num 1)) (.num 5)), .push "dHi" (.binop .ushr (.binop .bitXor (.index (.var "cHi") (.var "x4")) (.binop .bitOr (.binop .shl (.index (.var "cHi") (.var "x1")) (.num 1)) (.binop .ushr (.index (.var "cLo") (.var "x1")) (.num 31)))) (.num 0)), .push "dLo" (.binop .ushr (.binop .bitXor (.index (.var "cLo") (.var "x4")) (.binop .bitOr (.binop .shl (.index (.var "cLo") (.var "x1")) (.num 1)) (.binop .ushr (.index (.var "cHi") (.var "x1")) (.num 31)))) (.num 0))],
-      .decl "bHi" (.arr []),
-      .decl "bLo" (.arr []),
-      .forRange "i" (.num 25) [.decl "x" (.binop .mod (.var "i") (.num 5)), .decl "y" (.mcall (.var "Math") "floor" [(.binop .div (.var "i") (.num 5))]), .decl "src" (.binop .add (.binop .mod (.binop .add (.var "x") (.binop .mul (.num 3) (.var "y"))) (.num 5)) (.binop .mul (.num 5) (.var "x"))), .decl "th" (.binop .ushr (.binop .bitXor (.index (.var "hi") (.var "src")) (.index (.var "dHi") (.binop .mod (.var "src") (.num 5)))) (.num 0)), .decl "tl" (.binop .ushr (.binop .bitXor (.index (.var "lo") (.var "src")) (.index (.var "dLo") (.binop .mod (.var "src") (.num 5)))) (.num 0)), .decl "rot" (.index (.var "KECCAK_ROT") (.var "src")), .ifStmt (.binop .eq (.var "rot") (.num 0)) [.push "bHi" (.var "th"), .push "bLo" (.var "tl")] [.ifStmt (.binop .lt (.var "rot") (.num 32)) [.push "bHi" (.binop .ushr (.binop .bitOr (.binop .shl (.var "th") (.var "rot")) (.binop .ushr (.var "tl") (.binop .sub (.num 32) (.var "rot")))) (.num 0)), .push "bLo" (.binop .ushr (.binop .bitOr (.binop .shl (.var "tl") (.var "rot")) (.binop .ushr (.var "th") (.binop .sub (.num 32) (.var "rot")))) (.num 0))] [.decl "s" (.binop .sub (.var "rot") (.num 32)), .push "bHi" (.binop .ushr (.binop .bitOr (.binop .shl (.var "tl") (.var "s")) (.binop .ushr (.var "th") (.binop .sub (.num 32) (.var "s")))) (.num 0)), .push "bLo" (.binop .ushr (.binop .bitOr (.binop .shl (.var "th") (.var "s")) (.binop .ushr (.var "tl") (.binop .sub (.num 32) (.var "s")))) (.num 0))]]],
-      .decl "nHi" (.arr []),
-      .decl "nLo" (.arr []),
-      .forRange "i" (.num 25) [.decl "row" (.binop .mul (.mcall (.var "Math") "floor" [(.binop .div (.var "i") (.num 5))]) (.num 5)), .decl "i1" (.binop .add (.var "row") (.binop .mod (.binop .add (.var "i") (.num 1)) (.num 5))), .decl "i2" (.binop .add (.var "row") (.binop .mod (.binop .add (.var "i") (.num 2)) (.num 5))), .decl "vh" (.binop .ushr (.binop .bitXor (.index (.var "bHi") (.var "i")) (.binop .bitAnd (.binop .ushr (.unop .bitNot (.index (.var "bHi") (.var "i1"))) (.num 0)) (.index (.var "bHi") (.var "i2")))) (.num 0)), .decl "vl" (.binop .ushr (.binop .bitXor (.index (.var "bLo") (.var "i")) (.binop .bitAnd (.binop .ushr (.unop .bitNot (.index (.var "bLo") (.var "i1"))) (.num 0)) (.index (.var "bLo") (.var "i2")))) (.num 0)), .ifStmt (.binop .eq (.var "i") (.num 0)) [.push "nHi" (.binop .ushr (.binop .bitXor (.var "vh") (.index (.var "KECCAK_RC_HI") (.var "r"))) (.num 0)), .push "nLo" (.binop .ushr (.binop .bitXor (.var "vl") (.index (.var "KECCAK_RC_LO") (.var "r"))) (.num 0))] [.push "nHi" (.var "vh"), .push "nLo" (.var "vl")]],
-      .ret (.obj [("hi", (.var "nHi")), ("lo", (.var "nLo"))])
-    ] }
-
-def fn_keccakPermute : FnDef :=
-  { name := "keccakPermute", params := ["aHi", "aLo"], body := [
-      .decl "hi" (.var "aHi"),
-      .decl "lo" (.var "aLo"),
-      .forRange "r" (.num 24) [.decl "nxt" (.call "keccakRound" [(.var "hi"), (.var "lo"), (.var "r")]), .assign "hi" (.prop (.var "nxt") "hi"), .assign "lo" (.prop (.var "nxt") "lo")],
-      .ret (.obj [("hi", .var "hi"), ("lo", .var "lo")])
-    ] }
-
-def fn_keccakAbsorbBlock : FnDef :=
-  { name := "keccakAbsorbBlock", params := ["hi", "lo", "block"], body := [
-      .decl "xHi" (.arr []),
-      .decl "xLo" (.arr []),
-      .forRange "lane" (.num 25) [.ifStmt (.binop .lt (.var "lane") (.num 17)) [.decl "j" (.binop .mul (.var "lane") (.num 8)), .decl "wl" (.binop .ushr (.binop .bitOr (.binop .bitOr (.binop .bitOr (.index (.var "block") (.var "j")) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 1))) (.num 8))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 2))) (.num 16))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 3))) (.num 24))) (.num 0)), .decl "wh" (.binop .ushr (.binop .bitOr (.binop .bitOr (.binop .bitOr (.index (.var "block") (.binop .add (.var "j") (.num 4))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 5))) (.num 8))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 6))) (.num 16))) (.binop .shl (.index (.var "block") (.binop .add (.var "j") (.num 7))) (.num 24))) (.num 0)), .push "xHi" (.binop .ushr (.binop .bitXor (.index (.var "hi") (.var "lane")) (.var "wh")) (.num 0)), .push "xLo" (.binop .ushr (.binop .bitXor (.index (.var "lo") (.var "lane")) (.var "wl")) (.num 0))] [.push "xHi" (.index (.var "hi") (.var "lane")), .push "xLo" (.index (.var "lo") (.var "lane"))]],
-      .ret (.call "keccakPermute" [(.var "xHi"), (.var "xLo")])
-    ] }
-
-def fn_shake256Core : FnDef :=
-  { name := "shake256Core", params := ["msg", "outLen"], body := [
-      .decl "initHi" (.arr []),
-      .decl "initLo" (.arr []),
-      .forRange "i" (.num 25) [.push "initHi" (.num 0), .push "initLo" (.num 0)],
-      .decl "hi" (.var "initHi"),
-      .decl "lo" (.var "initLo"),
-      .decl "fullBlocks" (.mcall (.var "Math") "floor" [(.binop .div (.prop (.var "msg") "length") (.num 136))]),
-      .forRange "b" (.var "fullBlocks") [.decl "nxt" (.call "keccakAbsorbBlock" [(.var "hi"), (.var "lo"), (.call "sliceBytes" [(.var "msg"), (.binop .mul (.var "b") (.num 136)), (.binop .add (.binop .mul (.var "b") (.num 136)) (.num 136))])]), .assign "hi" (.prop (.var "nxt") "hi"), .assign "lo" (.prop (.var "nxt") "lo")],
-      .decl "rem" (.binop .sub (.prop (.var "msg") "length") (.binop .mul (.var "fullBlocks") (.num 136))),
-      .decl "tailNums" (.arr []),
-      .forRange "i" (.num 136) [.decl "base" (.cond (.binop .lt (.var "i") (.var "rem")) (.index (.var "msg") (.binop .add (.binop .mul (.var "fullBlocks") (.num 136)) (.var "i"))) (.num 0)), .decl "withDomain" (.cond (.binop .eq (.var "i") (.var "rem")) (.binop .bitXor (.var "base") (.num 31)) (.var "base")), .decl "withFinal" (.cond (.binop .eq (.var "i") (.num 135)) (.binop .bitXor (.var "withDomain") (.num 128)) (.var "withDomain")), .push "tailNums" (.var "withFinal")],
-      .decl "fin" (.call "keccakAbsorbBlock" [(.var "hi"), (.var "lo"), (.call "bytesFromNumbers" [(.var "tailNums")])]),
-      .assign "hi" (.prop (.var "fin") "hi"),
-      .assign "lo" (.prop (.var "fin") "lo"),
-      .decl "outNums" (.arr []),
-      .decl "pos" (.num 0),
-      .forRange "i" (.var "outLen") [.ifStmt (.binop .eq (.var "pos") (.num 136)) [.decl "nxt" (.call "keccakPermute" [(.var "hi"), (.var "lo")]), .assign "hi" (.prop (.var "nxt") "hi"), .assign "lo" (.prop (.var "nxt") "lo"), .assign "pos" (.num 0)] [], .decl "lane" (.mcall (.var "Math") "floor" [(.binop .div (.var "pos") (.num 8))]), .decl "bi" (.binop .mod (.var "pos") (.num 8)), .decl "word" (.cond (.binop .lt (.var "bi") (.num 4)) (.index (.var "lo") (.var "lane")) (.index (.var "hi") (.var "lane"))), .push "outNums" (.binop .bitAnd (.binop .ushr (.var "word") (.binop .mul (.binop .mod (.var "bi") (.num 4)) (.num 8))) (.num 255)), .assign "pos" (.binop .add (.var "pos") (.num 1))],
-      .ret (.call "bytesFromNumbers" [(.var "outNums")])
-    ] }
-
-def fn_hmacSha256Core : FnDef :=
-  { name := "hmacSha256Core", params := ["key", "msg"], body := [
-      .decl "k" (.cond (.binop .gt (.prop (.var "key") "length") (.num 64)) (.call "sha256Core" [(.var "key")]) (.var "key")),
-      .decl "ipadNums" (.arr []),
-      .forRange "i" (.num 64) [.decl "b" (.cond (.binop .lt (.var "i") (.prop (.var "k") "length")) (.index (.var "k") (.var "i")) (.num 0)), .push "ipadNums" (.binop .bitXor (.var "b") (.num 54))],
-      .decl "inner" (.call "sha256Core" [(.call "concat" [(.arr [(.call "bytesFromNumbers" [(.var "ipadNums")]), (.var "msg")])])]),
-      .decl "opadNums" (.arr []),
-      .forRange "i" (.num 64) [.decl "b" (.cond (.binop .lt (.var "i") (.prop (.var "k") "length")) (.index (.var "k") (.var "i")) (.num 0)), .push "opadNums" (.binop .bitXor (.var "b") (.num 92))],
-      .ret (.call "sha256Core" [(.call "concat" [(.arr [(.call "bytesFromNumbers" [(.var "opadNums")]), (.var "inner")])])])
-    ] }
-
-def fn_hmacSha512Core : FnDef :=
-  { name := "hmacSha512Core", params := ["key", "msg"], body := [
-      .decl "k" (.cond (.binop .gt (.prop (.var "key") "length") (.num 128)) (.call "sha512Core" [(.var "key")]) (.var "key")),
-      .decl "ipadNums" (.arr []),
-      .forRange "i" (.num 128) [.decl "b" (.cond (.binop .lt (.var "i") (.prop (.var "k") "length")) (.index (.var "k") (.var "i")) (.num 0)), .push "ipadNums" (.binop .bitXor (.var "b") (.num 54))],
-      .decl "inner" (.call "sha512Core" [(.call "concat" [(.arr [(.call "bytesFromNumbers" [(.var "ipadNums")]), (.var "msg")])])]),
-      .decl "opadNums" (.arr []),
-      .forRange "i" (.num 128) [.decl "b" (.cond (.binop .lt (.var "i") (.prop (.var "k") "length")) (.index (.var "k") (.var "i")) (.num 0)), .push "opadNums" (.binop .bitXor (.var "b") (.num 92))],
-      .ret (.call "sha512Core" [(.call "concat" [(.arr [(.call "bytesFromNumbers" [(.var "opadNums")]), (.var "inner")])])])
-    ] }
-
-def fn_bytesEqualCore : FnDef :=
-  { name := "bytesEqualCore", params := ["a", "b"], body := [
-      .ifStmt (.binop .neq (.prop (.var "a") "length") (.prop (.var "b") "length")) [.ret (.bool false)] [],
-      .decl "diff" (.num 0),
-      .forRange "i" (.prop (.var "a") "length") [.assign "diff" (.binop .ushr (.binop .bitOr (.var "diff") (.binop .bitXor (.index (.var "a") (.var "i")) (.index (.var "b") (.var "i")))) (.num 0))],
-      .ret (.binop .eq (.var "diff") (.num 0))
-    ] }
-
 def fn_toByteBig : FnDef :=
   { name := "toByteBig", params := ["value", "len"], body := [
       .decl "out" (.arr []),
@@ -595,33 +414,6 @@ def const_SLH_DSA_SHAKE_256S : ConstDef :=
 def const_SLH_DSA_SHAKE_256F : ConstDef :=
   { name := "SLH_DSA_SHAKE_256F", init := (.mcall (.var "Object") "freeze" [(.call "buildParameters" [(.str "SLH-DSA-SHAKE-256f"), (.str "SHAKE"), (.num 32), (.num 68), (.num 17), (.num 9), (.num 35), (.num 49)])]) }
 
-def const_K256 : ConstDef :=
-  { name := "K256", init := (.arr [(.num 1116352408), (.num 1899447441), (.num 3049323471), (.num 3921009573), (.num 961987163), (.num 1508970993), (.num 2453635748), (.num 2870763221), (.num 3624381080), (.num 310598401), (.num 607225278), (.num 1426881987), (.num 1925078388), (.num 2162078206), (.num 2614888103), (.num 3248222580), (.num 3835390401), (.num 4022224774), (.num 264347078), (.num 604807628), (.num 770255983), (.num 1249150122), (.num 1555081692), (.num 1996064986), (.num 2554220882), (.num 2821834349), (.num 2952996808), (.num 3210313671), (.num 3336571891), (.num 3584528711), (.num 113926993), (.num 338241895), (.num 666307205), (.num 773529912), (.num 1294757372), (.num 1396182291), (.num 1695183700), (.num 1986661051), (.num 2177026350), (.num 2456956037), (.num 2730485921), (.num 2820302411), (.num 3259730800), (.num 3345764771), (.num 3516065817), (.num 3600352804), (.num 4094571909), (.num 275423344), (.num 430227734), (.num 506948616), (.num 659060556), (.num 883997877), (.num 958139571), (.num 1322822218), (.num 1537002063), (.num 1747873779), (.num 1955562222), (.num 2024104815), (.num 2227730452), (.num 2361852424), (.num 2428436474), (.num 2756734187), (.num 3204031479), (.num 3329325298)]) }
-
-def const_H256 : ConstDef :=
-  { name := "H256", init := (.arr [(.num 1779033703), (.num 3144134277), (.num 1013904242), (.num 2773480762), (.num 1359893119), (.num 2600822924), (.num 528734635), (.num 1541459225)]) }
-
-def const_K512_HI : ConstDef :=
-  { name := "K512_HI", init := (.arr [(.num 1116352408), (.num 1899447441), (.num 3049323471), (.num 3921009573), (.num 961987163), (.num 1508970993), (.num 2453635748), (.num 2870763221), (.num 3624381080), (.num 310598401), (.num 607225278), (.num 1426881987), (.num 1925078388), (.num 2162078206), (.num 2614888103), (.num 3248222580), (.num 3835390401), (.num 4022224774), (.num 264347078), (.num 604807628), (.num 770255983), (.num 1249150122), (.num 1555081692), (.num 1996064986), (.num 2554220882), (.num 2821834349), (.num 2952996808), (.num 3210313671), (.num 3336571891), (.num 3584528711), (.num 113926993), (.num 338241895), (.num 666307205), (.num 773529912), (.num 1294757372), (.num 1396182291), (.num 1695183700), (.num 1986661051), (.num 2177026350), (.num 2456956037), (.num 2730485921), (.num 2820302411), (.num 3259730800), (.num 3345764771), (.num 3516065817), (.num 3600352804), (.num 4094571909), (.num 275423344), (.num 430227734), (.num 506948616), (.num 659060556), (.num 883997877), (.num 958139571), (.num 1322822218), (.num 1537002063), (.num 1747873779), (.num 1955562222), (.num 2024104815), (.num 2227730452), (.num 2361852424), (.num 2428436474), (.num 2756734187), (.num 3204031479), (.num 3329325298), (.num 3391569614), (.num 3515267271), (.num 3940187606), (.num 4118630271), (.num 116418474), (.num 174292421), (.num 289380356), (.num 460393269), (.num 685471733), (.num 852142971), (.num 1017036298), (.num 1126000580), (.num 1288033470), (.num 1501505948), (.num 1607167915), (.num 1816402316)]) }
-
-def const_K512_LO : ConstDef :=
-  { name := "K512_LO", init := (.arr [(.num 3609767458), (.num 602891725), (.num 3964484399), (.num 2173295548), (.num 4081628472), (.num 3053834265), (.num 2937671579), (.num 3664609560), (.num 2734883394), (.num 1164996542), (.num 1323610764), (.num 3590304994), (.num 4068182383), (.num 991336113), (.num 633803317), (.num 3479774868), (.num 2666613458), (.num 944711139), (.num 2341262773), (.num 2007800933), (.num 1495990901), (.num 1856431235), (.num 3175218132), (.num 2198950837), (.num 3999719339), (.num 766784016), (.num 2566594879), (.num 3203337956), (.num 1034457026), (.num 2466948901), (.num 3758326383), (.num 168717936), (.num 1188179964), (.num 1546045734), (.num 1522805485), (.num 2643833823), (.num 2343527390), (.num 1014477480), (.num 1206759142), (.num 344077627), (.num 1290863460), (.num 3158454273), (.num 3505952657), (.num 106217008), (.num 3606008344), (.num 1432725776), (.num 1467031594), (.num 851169720), (.num 3100823752), (.num 1363258195), (.num 3750685593), (.num 3785050280), (.num 3318307427), (.num 3812723403), (.num 2003034995), (.num 3602036899), (.num 1575990012), (.num 1125592928), (.num 2716904306), (.num 442776044), (.num 593698344), (.num 3733110249), (.num 2999351573), (.num 3815920427), (.num 3928383900), (.num 566280711), (.num 3454069534), (.num 4000239992), (.num 1914138554), (.num 2731055270), (.num 3203993006), (.num 320620315), (.num 587496836), (.num 1086792851), (.num 365543100), (.num 2618297676), (.num 3409855158), (.num 4234509866), (.num 987167468), (.num 1246189591)]) }
-
-def const_H512_HI : ConstDef :=
-  { name := "H512_HI", init := (.arr [(.num 1779033703), (.num 3144134277), (.num 1013904242), (.num 2773480762), (.num 1359893119), (.num 2600822924), (.num 528734635), (.num 1541459225)]) }
-
-def const_H512_LO : ConstDef :=
-  { name := "H512_LO", init := (.arr [(.num 4089235720), (.num 2227873595), (.num 4271175723), (.num 1595750129), (.num 2917565137), (.num 725511199), (.num 4215389547), (.num 327033209)]) }
-
-def const_KECCAK_ROT : ConstDef :=
-  { name := "KECCAK_ROT", init := (.arr [(.num 0), (.num 1), (.num 62), (.num 28), (.num 27), (.num 36), (.num 44), (.num 6), (.num 55), (.num 20), (.num 3), (.num 10), (.num 43), (.num 25), (.num 39), (.num 41), (.num 45), (.num 15), (.num 21), (.num 8), (.num 18), (.num 2), (.num 61), (.num 56), (.num 14)]) }
-
-def const_KECCAK_RC_HI : ConstDef :=
-  { name := "KECCAK_RC_HI", init := (.arr [(.num 0), (.num 0), (.num 2147483648), (.num 2147483648), (.num 0), (.num 0), (.num 2147483648), (.num 2147483648), (.num 0), (.num 0), (.num 0), (.num 0), (.num 0), (.num 2147483648), (.num 2147483648), (.num 2147483648), (.num 2147483648), (.num 2147483648), (.num 0), (.num 2147483648), (.num 2147483648), (.num 2147483648), (.num 0), (.num 2147483648)]) }
-
-def const_KECCAK_RC_LO : ConstDef :=
-  { name := "KECCAK_RC_LO", init := (.arr [(.num 1), (.num 32898), (.num 32906), (.num 2147516416), (.num 32907), (.num 2147483649), (.num 2147516545), (.num 32777), (.num 138), (.num 136), (.num 2147516425), (.num 2147483658), (.num 2147516555), (.num 139), (.num 32905), (.num 32771), (.num 32770), (.num 128), (.num 32778), (.num 2147483658), (.num 2147516545), (.num 32896), (.num 2147483649), (.num 2147516424)]) }
-
 def const_VERIFIED_PRIMITIVES : ConstDef :=
   { name := "VERIFIED_PRIMITIVES", init := (.mcall (.var "Object") "freeze" [(.obj [("sha256", (.var "sha256Core")), ("sha512", (.var "sha512Core")), ("shake256", (.var "shake256Core")), ("hmacSha256", (.var "hmacSha256Core")), ("hmacSha512", (.var "hmacSha512Core")), ("bytesEqual", (.var "bytesEqualCore"))])]) }
 
@@ -646,9 +438,9 @@ def const_WOTS_PRF : ConstDef :=
 def const_FORS_PRF : ConstDef :=
   { name := "FORS_PRF", init := (.num 6) }
 
-def distConsts : List ConstDef := [const_SLH_DSA_SHA2_128S, const_SLH_DSA_SHA2_128F, const_SLH_DSA_SHA2_192S, const_SLH_DSA_SHA2_192F, const_SLH_DSA_SHA2_256S, const_SLH_DSA_SHA2_256F, const_SLH_DSA_SHAKE_128S, const_SLH_DSA_SHAKE_128F, const_SLH_DSA_SHAKE_192S, const_SLH_DSA_SHAKE_192F, const_SLH_DSA_SHAKE_256S, const_SLH_DSA_SHAKE_256F, const_K256, const_H256, const_K512_HI, const_K512_LO, const_H512_HI, const_H512_LO, const_KECCAK_ROT, const_KECCAK_RC_HI, const_KECCAK_RC_LO, const_VERIFIED_PRIMITIVES, const_WOTS_HASH, const_WOTS_PK, const_TREE, const_FORS_TREE, const_FORS_ROOTS, const_WOTS_PRF, const_FORS_PRF]
+def distConsts : List ConstDef := [const_SLH_DSA_SHA2_128S, const_SLH_DSA_SHA2_128F, const_SLH_DSA_SHA2_192S, const_SLH_DSA_SHA2_192F, const_SLH_DSA_SHA2_256S, const_SLH_DSA_SHA2_256F, const_SLH_DSA_SHAKE_128S, const_SLH_DSA_SHAKE_128F, const_SLH_DSA_SHAKE_192S, const_SLH_DSA_SHAKE_192F, const_SLH_DSA_SHAKE_256S, const_SLH_DSA_SHAKE_256F, const_VERIFIED_PRIMITIVES, const_WOTS_HASH, const_WOTS_PK, const_TREE, const_FORS_TREE, const_FORS_ROOTS, const_WOTS_PRF, const_FORS_PRF]
 
-def distFns : List FnDef := [fn_buildParameters, fn_rotr32, fn_primToByteBig, fn_sha256Pad, fn_sha256Compress, fn_sha256Core, fn_sha512Pad, fn_sha512Compress, fn_sha512Core, fn_keccakRound, fn_keccakPermute, fn_keccakAbsorbBlock, fn_shake256Core, fn_hmacSha256Core, fn_hmacSha512Core, fn_bytesEqualCore, fn_toByteBig, fn_toByte, fn_toInt, fn_base2b, fn_block, fn_zeroAdrs, fn_setTypeAndClear, fn_withLayerTree, fn_withKeypair, fn_withWord2, fn_withWord3, fn_encodeAdrs, fn_encodeAdrsCompressed, fn_hashF, fn_hashPRF, fn_hashH, fn_hashT, fn_hashPRFmsg, fn_mgf1Sha256, fn_mgf1Sha512, fn_hashHmsg, fn_chain, fn_wotsDigits, fn_wotsSkAdrs, fn_wotsPkAdrs, fn_wotsPkGen, fn_wotsSign, fn_wotsPkFromSig, fn_xmssNode, fn_climb, fn_xmssSign, fn_xmssPkFromSig, fn_htSign, fn_htVerify, fn_forsSkGen, fn_forsNode, fn_forsSign, fn_forsPkFromSig, fn_digestTree, fn_digestLeaf, fn_keygenInternalCore, fn_signInternalCore, fn_verifyInternalCore, fn_withContext, fn_signCore, fn_verifyCore]
+def distFns : List FnDef := [fn_buildParameters, fn_toByteBig, fn_toByte, fn_toInt, fn_base2b, fn_block, fn_zeroAdrs, fn_setTypeAndClear, fn_withLayerTree, fn_withKeypair, fn_withWord2, fn_withWord3, fn_encodeAdrs, fn_encodeAdrsCompressed, fn_hashF, fn_hashPRF, fn_hashH, fn_hashT, fn_hashPRFmsg, fn_mgf1Sha256, fn_mgf1Sha512, fn_hashHmsg, fn_chain, fn_wotsDigits, fn_wotsSkAdrs, fn_wotsPkAdrs, fn_wotsPkGen, fn_wotsSign, fn_wotsPkFromSig, fn_xmssNode, fn_climb, fn_xmssSign, fn_xmssPkFromSig, fn_htSign, fn_htVerify, fn_forsSkGen, fn_forsNode, fn_forsSign, fn_forsPkFromSig, fn_digestTree, fn_digestLeaf, fn_keygenInternalCore, fn_signInternalCore, fn_verifyInternalCore, fn_withContext, fn_signCore, fn_verifyCore]
 
 def distProgram : Program := { consts := distConsts, fns := distFns }
 

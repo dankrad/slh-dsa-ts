@@ -1,7 +1,6 @@
 import CoreTS.Semantics
 import CoreJS.Eval
 import Generated.Params
-import Generated.Primitives
 import Generated.Core
 import Generated.DistAst
 
@@ -114,6 +113,12 @@ theorem eval_var_fn {prog globals env name f}
     (hloc : envLookup env name = none) (hglob : envLookup globals name = none)
     (hfn : lookupFn prog.fns name = some f) :
     EvalTo prog globals env (.var name) (.fnRef name) := ⟨1, by simp [evalExpr, hloc, hglob, hfn]⟩
+
+theorem eval_var_wasm_host {prog globals env name}
+    (hloc : envLookup env name = none) (hglob : envLookup globals name = none)
+    (hfn : lookupFn prog.fns name = none) (hw : Wasm.Host.isWasmHostFn name = true) :
+    EvalTo prog globals env (.var name) (.fnRef name) :=
+  ⟨1, by simp [evalExpr, hloc, hglob, hfn, hw]⟩
 
 theorem evalList_nil {prog globals env} : EvalListTo prog globals env [] [] := ⟨1, rfl⟩
 
