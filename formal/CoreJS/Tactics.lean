@@ -147,6 +147,50 @@ theorem i32_of_tsBitXor32_lt {a b c : Nat} (h : tsBitXor32 a b = .ok c) (ha : a 
   have hlt := Nat.xor_lt_two_pow ha hb
   unfold I32_HALF; omega
 
+
+theorem i32_of_tsBitAnd32_left {a b c : Nat} (h : tsBitAnd32 a b = .ok c) (ha : a < I32_HALF) : c < I32_HALF := by
+  unfold tsBitAnd32 at h; split at h <;> cases h
+  exact Nat.lt_of_le_of_lt Nat.and_le_left ha
+
+theorem i32_of_tsBitOr32 {a b c : Nat} (h : tsBitOr32 a b = .ok c) : c < I32_HALF := by
+  unfold tsBitOr32 at h; split at h <;> cases h
+  rename_i hb
+  have h1 : a < 2 ^ 31 := by unfold CoreTS.I32_POS_LIMIT at *; omega
+  have h2 : b < 2 ^ 31 := by unfold CoreTS.I32_POS_LIMIT at *; omega
+  have := Nat.or_lt_two_pow h1 h2; unfold I32_HALF; omega
+
+theorem i32_of_tsShl32 {a b c : Nat} (h : tsShl32 a b = .ok c) : c < I32_HALF := by
+  unfold tsShl32 at h; split at h <;> cases h
+  rename_i hb; unfold I32_HALF CoreTS.I32_POS_LIMIT at *; omega
+
+theorem i32_of_tsUshr32_lt {a b c : Nat} (h : tsUshr32 a b = .ok c) (ha : a < I32_HALF) : c < I32_HALF := by
+  unfold tsUshr32 at h; split at h <;> cases h
+  exact Nat.lt_of_le_of_lt (by rw [Nat.shiftRight_eq_div_pow]; exact Nat.div_le_self _ _) ha
+
+theorem i32_of_tsUshr32_pos {a b c : Nat} (h : tsUshr32 a b = .ok c) (hb : 1 ≤ b) : c < I32_HALF := by
+  unfold tsUshr32 at h; split at h <;> cases h
+  rename_i hcond; rw [Nat.shiftRight_eq_div_pow]
+  have h2 : 2 ≤ 2 ^ b := Nat.le_trans (by decide : 2 ≤ 2 ^ 1) (Nat.pow_le_pow_right (by decide) hb)
+  have hdiv : a / 2 ^ b ≤ a / 2 := Nat.div_le_div_left h2 (by decide)
+  unfold I32_HALF CoreTS.U32_LIMIT at *; omega
+
+theorem i32_of_tsBitXor32_i32 {a b c : Nat} (h : tsBitXor32 a b = .ok c) (ha : a < I32_HALF) (hb : b < I32_HALF) : c < I32_HALF := by
+  unfold I32_HALF at ha hb; exact i32_of_tsBitXor32_lt h (by omega) (by omega)
+
+theorem i32_of_arrGet_all {xs : List Nat} {i v : Nat} (h : tsArrGet xs i = .ok v) (hall : ∀ x ∈ xs, x < I32_HALF) : v < I32_HALF := by
+  unfold tsArrGet at h; split at h <;> cases h
+  exact hall _ (List.getElem_mem _)
+
+theorem i32_of_bytesGet {bs : Bytes} {i v : Nat} (h : tsBytesGet bs i = .ok v) : v < I32_HALF := by
+  unfold tsBytesGet at h; split at h <;> cases h
+  have hlt := (bs[i]'(by assumption)).isLt; unfold I32_HALF; omega
+
+theorem i32_of_all_push {xs : List Nat} {v : Nat} (hxs : ∀ x ∈ xs, x < I32_HALF) (hv : v < I32_HALF) :
+    ∀ x ∈ xs ++ [v], x < I32_HALF := by
+  intro x hx; rcases List.mem_append.mp hx with h1 | h2
+  · exact hxs x h1
+  · simp at h2; subst h2; exact hv
+
 theorem lt_i32_of_const {a : Nat} (h : a < 2 ^ 31 := by decide) : a < I32_HALF := by
   unfold I32_HALF; omega
 
@@ -223,6 +267,26 @@ theorem eval_prop_u64_hi {prog globals env e st}
 theorem eval_prop_u64_lo {prog globals env e st}
     (he : EvalTo prog globals env e (encU64State st)) :
     EvalTo prog globals env (.prop e "lo") (.arr (st.lo.map jsNumOfNat)) :=
+  eval_prop_obj he rfl
+
+theorem eval_prop_u64_l3 {prog globals env e st}
+    (he : EvalTo prog globals env e (encU64Limbs st)) :
+    EvalTo prog globals env (.prop e "l3") (.arr (st.l3.map jsNumOfNat)) :=
+  eval_prop_obj he rfl
+
+theorem eval_prop_u64_l2 {prog globals env e st}
+    (he : EvalTo prog globals env e (encU64Limbs st)) :
+    EvalTo prog globals env (.prop e "l2") (.arr (st.l2.map jsNumOfNat)) :=
+  eval_prop_obj he rfl
+
+theorem eval_prop_u64_l1 {prog globals env e st}
+    (he : EvalTo prog globals env e (encU64Limbs st)) :
+    EvalTo prog globals env (.prop e "l1") (.arr (st.l1.map jsNumOfNat)) :=
+  eval_prop_obj he rfl
+
+theorem eval_prop_u64_l0 {prog globals env e st}
+    (he : EvalTo prog globals env e (encU64Limbs st)) :
+    EvalTo prog globals env (.prop e "l0") (.arr (st.l0.map jsNumOfNat)) :=
   eval_prop_obj he rfl
 
 theorem envLookup_decl_eq_val {env k v} :
@@ -414,10 +478,9 @@ macro "ts_step" h:ident x:ident hx:ident : tactic => `(tactic| (
   clear $h:ident
   rcases _htmp with ⟨$x:ident, $hx:ident, $h:ident⟩))
 
-macro "ts_unwrap" h:ident : tactic => `(tactic|
-  repeat (first
-    | (dsimp only [pure, Except.pure] at $h:ident; cases $h:ident)
-    | (have _htmp := bind_ok_ts $h:ident; clear $h:ident; rcases _htmp with ⟨_, _, $h:ident⟩)))
+macro "ts_unwrap" h:ident : tactic => `(tactic| (
+  repeat (have _htmp := bind_ok_ts $h:ident; clear $h:ident; rcases _htmp with ⟨_, _, $h:ident⟩)
+  try (dsimp only [pure, Except.pure] at $h:ident; cases $h:ident)))
 
 macro "js_safe" : tactic => `(tactic| solve | (
   first
@@ -440,15 +503,101 @@ macro "js_safe" : tactic => `(tactic| solve | (
     | exact safe_of_lt_tsMod (by with_reducible assumption) (by with_reducible assumption)
     | (unfold MAX_SAFE; omega)))
 
-macro "js_i32_lt" : tactic => `(tactic| solve | (
-  first
-    | with_reducible assumption
-    | exact i32_of_tsBitAnd32_right (by with_reducible assumption) (by unfold I32_HALF; omega)
-    | (refine i32_of_tsBitAnd32_right (by with_reducible assumption) ?_; unfold I32_HALF; omega)
-    | (refine i32_of_tsBitXor32_lt (by with_reducible assumption) ?_ ?_;
-        (first | exact lt_2p31_of_bytesGet (by with_reducible assumption) | omega);
-        (first | exact lt_2p31_of_bytesGet (by with_reducible assumption) | omega))
-    | (unfold I32_HALF; omega)))
+open Lean Elab Tactic Meta in
+partial def solveI32Lt (depth : Nat := 24) : TacticM Unit := do
+  if depth == 0 then throwError "js_i32_lt: max depth"
+  withMainContext do
+    let g ← getMainGoal
+    let tgt ← instantiateMVars (← g.getType)
+    let tgt := tgt.consumeMData
+    -- Expected: LT.lt v I32_HALF (args: [Nat, instLTNat, v, I32_HALF])
+    let args := tgt.getAppArgs
+    if args.size < 4 then
+      evalTactic (← `(tactic| first | with_reducible assumption | (unfold I32_HALF; omega)))
+      return
+    let v := (← instantiateMVars args[2]!).consumeMData
+    -- 1. Nat literal check
+    if let some n := v.rawNatLit? then
+      if n < 2147483648 then
+        evalTactic (← `(tactic| unfold I32_HALF; omega))
+        return
+    if v.isAppOf ``OfNat.ofNat && v.getAppArgs.size >= 2 then
+      if let some n := v.getAppArgs[1]!.rawNatLit? then
+        if n < 2147483648 then
+          evalTactic (← `(tactic| unfold I32_HALF; omega))
+          return
+    let lctx ← getLCtx
+    -- 2. Direct assumption v < I32_HALF
+    for ldecl in lctx do
+      if ldecl.isImplementationDetail then continue
+      let ty := (← instantiateMVars ldecl.type).consumeMData
+      if ty == tgt then
+        g.assign (mkFVar ldecl.fvarId)
+        return
+    -- 3. Find defining hypothesis `op ... = Except.ok v`
+    for ldecl in lctx do
+      if ldecl.isImplementationDetail then continue
+      let ty := (← instantiateMVars ldecl.type).consumeMData
+      if !ty.isAppOf ``Eq || ty.getAppArgs.size != 3 then continue
+      let rhs := (← instantiateMVars ty.getAppArgs[2]!).consumeMData
+      if !rhs.isAppOf ``Except.ok || rhs.getAppArgs.size != 3 then continue
+      let rval := (← instantiateMVars rhs.getAppArgs[2]!).consumeMData
+      if rval != v then continue
+      let lhs := (← instantiateMVars ty.getAppArgs[1]!).consumeMData
+      let fn := lhs.getAppFn
+      let hExpr := mkFVar ldecl.fvarId
+      if fn.isConstOf ``CoreTS.tsBitOr32 then
+        g.assign (← mkAppM ``i32_of_tsBitOr32 #[hExpr]); return
+      if fn.isConstOf ``CoreTS.tsShl32 then
+        g.assign (← mkAppM ``i32_of_tsShl32 #[hExpr]); return
+      if fn.isConstOf ``CoreTS.tsBytesGet then
+        g.assign (← mkAppM ``i32_of_bytesGet #[hExpr]); return
+      if fn.isConstOf ``CoreTS.tsArrGet && lhs.getAppArgs.size == 2 then
+        let xs := (← instantiateMVars lhs.getAppArgs[0]!).consumeMData
+        for ldecl2 in lctx do
+          if ldecl2.isImplementationDetail then continue
+          let ty2 := (← instantiateMVars ldecl2.type).consumeMData
+          if !ty2.isForall then continue
+          let b1 := ty2.bindingBody!.consumeMData
+          if !b1.isForall then continue
+          let memTy := b1.bindingDomain!.consumeMData
+          if !memTy.isAppOf ``Membership.mem || memTy.getAppArgs.size < 4 then continue
+          let listArg := (← instantiateMVars memTy.getAppArgs[3]!).consumeMData
+          if listArg != xs then continue
+          let s ← saveState
+          try
+            let pf ← mkAppM ``i32_of_arrGet_all #[hExpr, mkFVar ldecl2.fvarId]
+            g.assign pf; return
+          catch _ => restoreState s
+      if fn.isConstOf ``CoreTS.tsBitAnd32 && lhs.getAppArgs.size == 2 then
+        let s ← saveState
+        try
+          let gs ← g.apply (← mkAppM ``i32_of_tsBitAnd32_right #[hExpr])
+          replaceMainGoal gs; solveI32Lt (depth - 1); return
+        catch _ =>
+          restoreState s
+          let gs ← g.apply (← mkAppM ``i32_of_tsBitAnd32_left #[hExpr])
+          replaceMainGoal gs; solveI32Lt (depth - 1); return
+      if fn.isConstOf ``CoreTS.tsUshr32 && lhs.getAppArgs.size == 2 then
+        let s ← saveState
+        try
+          let gs ← g.apply (← mkAppM ``i32_of_tsUshr32_pos #[hExpr])
+          replaceMainGoal gs; evalTactic (← `(tactic| omega)); return
+        catch _ =>
+          restoreState s
+          let gs ← g.apply (← mkAppM ``i32_of_tsUshr32_lt #[hExpr])
+          replaceMainGoal gs; solveI32Lt (depth - 1); return
+      if fn.isConstOf ``CoreTS.tsBitXor32 && lhs.getAppArgs.size == 2 then
+        let gs ← g.apply (← mkAppM ``i32_of_tsBitXor32_i32 #[hExpr])
+        replaceMainGoal gs
+        focus (solveI32Lt (depth - 1))
+        focus (solveI32Lt (depth - 1))
+        return
+    -- 4. Fallback
+    evalTactic (← `(tactic| first | with_reducible assumption | (unfold I32_HALF; omega)))
+
+open Lean Elab Tactic Meta in
+elab "js_i32_lt" : tactic => solveI32Lt
 
 macro "js_u32_lt" : tactic => `(tactic| solve | (
   first
@@ -606,15 +755,26 @@ partial def solveJsExpr (extraCalls : List (String × Name)) : TacticM Unit := w
         applyNonDep ``eval_var_global
         focus (evalTactic (← `(tactic| js_lookup_none)))
         let gThm? : Option Name := match getStringLit? eArgs[0]! with
-          | some "K256" => some ``distGlobals_K256
-          | some "H256" => some ``distGlobals_H256
-          | some "K512_HI" => some ``distGlobals_K512_HI
-          | some "K512_LO" => some ``distGlobals_K512_LO
-          | some "H512_HI" => some ``distGlobals_H512_HI
-          | some "H512_LO" => some ``distGlobals_H512_LO
-          | some "KECCAK_ROT" => some ``distGlobals_KECCAK_ROT
-          | some "KECCAK_RC_HI" => some ``distGlobals_KECCAK_RC_HI
-          | some "KECCAK_RC_LO" => some ``distGlobals_KECCAK_RC_LO
+          | some "K256_HI" => some ``distGlobals_K256_HI
+          | some "K256_LO" => some ``distGlobals_K256_LO
+          | some "H256_HI" => some ``distGlobals_H256_HI
+          | some "H256_LO" => some ``distGlobals_H256_LO
+          | some "K512_3" => some ``distGlobals_K512_3
+          | some "K512_2" => some ``distGlobals_K512_2
+          | some "K512_1" => some ``distGlobals_K512_1
+          | some "K512_0" => some ``distGlobals_K512_0
+          | some "H512_3" => some ``distGlobals_H512_3
+          | some "H512_2" => some ``distGlobals_H512_2
+          | some "H512_1" => some ``distGlobals_H512_1
+          | some "H512_0" => some ``distGlobals_H512_0
+          | some "KECCAK_ROT_Q" => some ``distGlobals_KECCAK_ROT_Q
+          | some "KECCAK_ROT_S" => some ``distGlobals_KECCAK_ROT_S
+          | some "KECCAK_ROT_RS" => some ``distGlobals_KECCAK_ROT_RS
+          | some "KECCAK_ROT_MASK" => some ``distGlobals_KECCAK_ROT_MASK
+          | some "KECCAK_RC_3" => some ``distGlobals_KECCAK_RC_3
+          | some "KECCAK_RC_2" => some ``distGlobals_KECCAK_RC_2
+          | some "KECCAK_RC_1" => some ``distGlobals_KECCAK_RC_1
+          | some "KECCAK_RC_0" => some ``distGlobals_KECCAK_RC_0
           | some "VERIFIED_PRIMITIVES" => some ``distGlobals_VERIFIED_PRIMITIVES
           | some "WOTS_HASH" => some ``distGlobals_WOTS_HASH
           | some "WOTS_PK" => some ``distGlobals_WOTS_PK
@@ -641,6 +801,10 @@ partial def solveJsExpr (extraCalls : List (String × Name)) : TacticM Unit := w
       let propThm? : Option Name := match getStringLit? eArgs[1]! with
         | some "hi" => some ``eval_prop_u64_hi
         | some "lo" => some ``eval_prop_u64_lo
+        | some "l3" => some ``eval_prop_u64_l3
+        | some "l2" => some ``eval_prop_u64_l2
+        | some "l1" => some ``eval_prop_u64_l1
+        | some "l0" => some ``eval_prop_u64_l0
         | some "family" => some ``eval_prop_params_family
         | some "n" => some ``eval_prop_params_n
         | some "h" => some ``eval_prop_params_h
@@ -755,8 +919,14 @@ partial def solveJsExpr (extraCalls : List (String × Name)) : TacticM Unit := w
           applyNonDep ``eval_bitAnd_nat_ts
           focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (evalTactic (← `(tactic| js_i32_lt))); return
       if op.isConstOf ``CoreJS.BinOp.bitOr then
-        applyNonDep ``eval_bigBitOr_ts
-        focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); return
+        let s ← saveState
+        try
+          applyNonDep ``eval_bigBitOr_ts
+          focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); return
+        catch _ =>
+          restoreState s
+          applyNonDep ``eval_bitOr_nat_ts
+          focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); return
       if op.isConstOf ``CoreJS.BinOp.bitXor then
         applyNonDep ``eval_bitXor_nat_ts
         focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (solveJsExpr extraCalls); focus (evalTactic (← `(tactic| js_i32_lt))); return

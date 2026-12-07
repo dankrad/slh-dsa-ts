@@ -61,10 +61,21 @@ def tsBitXor32 (a b : Nat) : TSM Nat :=
   if a < U32_LIMIT ∧ b < U32_LIMIT then .ok (a ^^^ b)
   else .error .overflow
 
+def tsBitOr32 (a b : Nat) : TSM Nat :=
+  if a < I32_POS_LIMIT ∧ b < I32_POS_LIMIT then .ok (a ||| b)
+  else .error .overflow
+
 
 structure U64State where
   hi : List Nat
   lo : List Nat
+  deriving Repr, DecidableEq
+
+structure U64Limbs where
+  l3 : List Nat
+  l2 : List Nat
+  l1 : List Nat
+  l0 : List Nat
   deriving Repr, DecidableEq
 
 def tsU32 (a : Nat) : TSM Nat :=

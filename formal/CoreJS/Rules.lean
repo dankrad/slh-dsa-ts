@@ -502,6 +502,27 @@ theorem eval_bitXor_nat_ts {prog globals env e1 e2 a b c}
              ecmaBitXor, ecmaToUint32_ofNat a hb.1, ecmaToUint32_ofNat b hb.2,
              ecmaToInt32_ofNat_lt _ hc, bind, Except.bind]
 
+
+theorem eval_bitOr_nat_ts {prog globals env e1 e2 a b c}
+    (h1 : EvalTo prog globals env e1 (jsNumOfNat a)) (h2 : EvalTo prog globals env e2 (jsNumOfNat b))
+    (hts : tsBitOr32 a b = .ok c) :
+    EvalTo prog globals env (.binop .bitOr e1 e2) (jsNumOfNat c) := by
+  unfold tsBitOr32 at hts; split at hts <;> cases hts
+  rename_i hb
+  have ha_safe : a ≤ MAX_SAFE := by unfold MAX_SAFE CoreTS.I32_POS_LIMIT at *; omega
+  have hb_safe : b ≤ MAX_SAFE := by unfold MAX_SAFE CoreTS.I32_POS_LIMIT at *; omega
+  have ha_u32 : a < U32_MOD := by unfold U32_MOD CoreTS.I32_POS_LIMIT at *; omega
+  have hb_u32 : b < U32_MOD := by unfold U32_MOD CoreTS.I32_POS_LIMIT at *; omega
+  have hc : (a ||| b) < I32_HALF := by
+    have ha1 : a < 2 ^ 31 := by unfold CoreTS.I32_POS_LIMIT at *; omega
+    have hb1 : b < 2 ^ 31 := by unfold CoreTS.I32_POS_LIMIT at *; omega
+    have h : (a ||| b) < 2 ^ 31 := Nat.or_lt_two_pow ha1 hb1
+    unfold I32_HALF; omega
+  refine eval_binop h1 h2 ?_
+  simp only [evalBinOp, jsNumOfNat, jsNumOfInt, asSafeInt_ofNat ha_safe, asSafeInt_ofNat hb_safe,
+             ecmaBitOr, ecmaToUint32_ofNat a ha_u32, ecmaToUint32_ofNat b hb_u32,
+             ecmaToInt32_ofNat_lt _ hc, bind, Except.bind]
+
 /-! ## Statement & loop compositional rules -/
 
 theorem exec_nil {prog globals env} : ExecTo prog globals env [] (.cont env) := ⟨1, rfl⟩

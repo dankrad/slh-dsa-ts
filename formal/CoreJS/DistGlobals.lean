@@ -65,6 +65,14 @@ def encU64State (st : U64State) : JSVal :=
     ("lo", .arr (st.lo.map jsNumOfNat))
   ]
 
+def encU64Limbs (st : U64Limbs) : JSVal :=
+  .obj [
+    ("l3", .arr (st.l3.map jsNumOfNat)),
+    ("l2", .arr (st.l2.map jsNumOfNat)),
+    ("l1", .arr (st.l1.map jsNumOfNat)),
+    ("l0", .arr (st.l0.map jsNumOfNat))
+  ]
+
 def encKeyPair (kp : CoreKeyPair) : JSVal :=
   .obj [
     ("secretKey", .bytes kp.secretKey),
@@ -201,15 +209,26 @@ def distGlobals : Env := [
   ("WOTS_PK", jsNumOfNat 1),
   ("WOTS_HASH", jsNumOfNat 0),
   ("VERIFIED_PRIMITIVES", verifiedPrimsJS),
-  ("KECCAK_RC_LO", .arr (Generated.Primitives.KECCAK_RC_LO.map jsNumOfNat)),
-  ("KECCAK_RC_HI", .arr (Generated.Primitives.KECCAK_RC_HI.map jsNumOfNat)),
-  ("KECCAK_ROT", .arr (Generated.Primitives.KECCAK_ROT.map jsNumOfNat)),
-  ("H512_LO", .arr (Generated.Primitives.H512_LO.map jsNumOfNat)),
-  ("H512_HI", .arr (Generated.Primitives.H512_HI.map jsNumOfNat)),
-  ("K512_LO", .arr (Generated.Primitives.K512_LO.map jsNumOfNat)),
-  ("K512_HI", .arr (Generated.Primitives.K512_HI.map jsNumOfNat)),
-  ("H256", .arr (Generated.Primitives.H256.map jsNumOfNat)),
-  ("K256", .arr (Generated.Primitives.K256.map jsNumOfNat)),
+  ("KECCAK_RC_0", .arr (Generated.Primitives.KECCAK_RC_0.map jsNumOfNat)),
+  ("KECCAK_RC_1", .arr (Generated.Primitives.KECCAK_RC_1.map jsNumOfNat)),
+  ("KECCAK_RC_2", .arr (Generated.Primitives.KECCAK_RC_2.map jsNumOfNat)),
+  ("KECCAK_RC_3", .arr (Generated.Primitives.KECCAK_RC_3.map jsNumOfNat)),
+  ("KECCAK_ROT_MASK", .arr (Generated.Primitives.KECCAK_ROT_MASK.map jsNumOfNat)),
+  ("KECCAK_ROT_RS", .arr (Generated.Primitives.KECCAK_ROT_RS.map jsNumOfNat)),
+  ("KECCAK_ROT_S", .arr (Generated.Primitives.KECCAK_ROT_S.map jsNumOfNat)),
+  ("KECCAK_ROT_Q", .arr (Generated.Primitives.KECCAK_ROT_Q.map jsNumOfNat)),
+  ("H512_0", .arr (Generated.Primitives.H512_0.map jsNumOfNat)),
+  ("H512_1", .arr (Generated.Primitives.H512_1.map jsNumOfNat)),
+  ("H512_2", .arr (Generated.Primitives.H512_2.map jsNumOfNat)),
+  ("H512_3", .arr (Generated.Primitives.H512_3.map jsNumOfNat)),
+  ("K512_0", .arr (Generated.Primitives.K512_0.map jsNumOfNat)),
+  ("K512_1", .arr (Generated.Primitives.K512_1.map jsNumOfNat)),
+  ("K512_2", .arr (Generated.Primitives.K512_2.map jsNumOfNat)),
+  ("K512_3", .arr (Generated.Primitives.K512_3.map jsNumOfNat)),
+  ("H256_LO", .arr (Generated.Primitives.H256_LO.map jsNumOfNat)),
+  ("H256_HI", .arr (Generated.Primitives.H256_HI.map jsNumOfNat)),
+  ("K256_LO", .arr (Generated.Primitives.K256_LO.map jsNumOfNat)),
+  ("K256_HI", .arr (Generated.Primitives.K256_HI.map jsNumOfNat)),
   ("SLH_DSA_SHAKE_256F", encParamsTSM Generated.Params.SLH_DSA_SHAKE_256F),
   ("SLH_DSA_SHAKE_256S", encParamsTSM Generated.Params.SLH_DSA_SHAKE_256S),
   ("SLH_DSA_SHAKE_192F", encParamsTSM Generated.Params.SLH_DSA_SHAKE_192F),
@@ -290,15 +309,26 @@ theorem evalConsts_distProgram : ∃ fuel, evalConsts distProgram fuel = .ok dis
   refine foldlM_consts_cons (eval_const_param _ _ "SHAKE" .shake rfl 24 66 22 8 33 42 _ rfl (param_ok_of_matches Proofs.Params.shake_192f_matches)) ?_
   refine foldlM_consts_cons (eval_const_param _ _ "SHAKE" .shake rfl 32 64 8 14 22 47 _ rfl (param_ok_of_matches Proofs.Params.shake_256s_matches)) ?_
   refine foldlM_consts_cons (eval_const_param _ _ "SHAKE" .shake rfl 32 68 17 9 35 49 _ rfl (param_ok_of_matches Proofs.Params.shake_256f_matches)) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K256) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H256) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_HI) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_LO) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_HI) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_LO) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_ROT) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_HI) ?_
-  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_LO) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K256_HI) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K256_LO) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H256_HI) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H256_LO) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_3) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_2) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_1) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.K512_0) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_3) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_2) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_1) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.H512_0) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_ROT_Q) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_ROT_S) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_ROT_RS) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_ROT_MASK) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_3) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_2) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_1) ?_
+  refine foldlM_consts_cons (eval_arr_nums Generated.Primitives.KECCAK_RC_0) ?_
   refine foldlM_consts_cons (eval_object_freeze (eval_obj (
     evalFields_cons (eval_var_fn rfl rfl (f := fn_sha256Core) rfl)
     (evalFields_cons (eval_var_fn rfl rfl (f := fn_sha512Core) rfl)
@@ -317,15 +347,26 @@ theorem evalConsts_distProgram : ∃ fuel, evalConsts distProgram fuel = .ok dis
 
 /-! ## Global lookup theorems (all O(1) rfl!) -/
 
-theorem distGlobals_K256 : envLookup distGlobals "K256" = some (.arr (Generated.Primitives.K256.map jsNumOfNat)) := rfl
-theorem distGlobals_H256 : envLookup distGlobals "H256" = some (.arr (Generated.Primitives.H256.map jsNumOfNat)) := rfl
-theorem distGlobals_K512_HI : envLookup distGlobals "K512_HI" = some (.arr (Generated.Primitives.K512_HI.map jsNumOfNat)) := rfl
-theorem distGlobals_K512_LO : envLookup distGlobals "K512_LO" = some (.arr (Generated.Primitives.K512_LO.map jsNumOfNat)) := rfl
-theorem distGlobals_H512_HI : envLookup distGlobals "H512_HI" = some (.arr (Generated.Primitives.H512_HI.map jsNumOfNat)) := rfl
-theorem distGlobals_H512_LO : envLookup distGlobals "H512_LO" = some (.arr (Generated.Primitives.H512_LO.map jsNumOfNat)) := rfl
-theorem distGlobals_KECCAK_ROT : envLookup distGlobals "KECCAK_ROT" = some (.arr (Generated.Primitives.KECCAK_ROT.map jsNumOfNat)) := rfl
-theorem distGlobals_KECCAK_RC_HI : envLookup distGlobals "KECCAK_RC_HI" = some (.arr (Generated.Primitives.KECCAK_RC_HI.map jsNumOfNat)) := rfl
-theorem distGlobals_KECCAK_RC_LO : envLookup distGlobals "KECCAK_RC_LO" = some (.arr (Generated.Primitives.KECCAK_RC_LO.map jsNumOfNat)) := rfl
+theorem distGlobals_K256_HI : envLookup distGlobals "K256_HI" = some (.arr (Generated.Primitives.K256_HI.map jsNumOfNat)) := rfl
+theorem distGlobals_K256_LO : envLookup distGlobals "K256_LO" = some (.arr (Generated.Primitives.K256_LO.map jsNumOfNat)) := rfl
+theorem distGlobals_H256_HI : envLookup distGlobals "H256_HI" = some (.arr (Generated.Primitives.H256_HI.map jsNumOfNat)) := rfl
+theorem distGlobals_H256_LO : envLookup distGlobals "H256_LO" = some (.arr (Generated.Primitives.H256_LO.map jsNumOfNat)) := rfl
+theorem distGlobals_K512_3 : envLookup distGlobals "K512_3" = some (.arr (Generated.Primitives.K512_3.map jsNumOfNat)) := rfl
+theorem distGlobals_K512_2 : envLookup distGlobals "K512_2" = some (.arr (Generated.Primitives.K512_2.map jsNumOfNat)) := rfl
+theorem distGlobals_K512_1 : envLookup distGlobals "K512_1" = some (.arr (Generated.Primitives.K512_1.map jsNumOfNat)) := rfl
+theorem distGlobals_K512_0 : envLookup distGlobals "K512_0" = some (.arr (Generated.Primitives.K512_0.map jsNumOfNat)) := rfl
+theorem distGlobals_H512_3 : envLookup distGlobals "H512_3" = some (.arr (Generated.Primitives.H512_3.map jsNumOfNat)) := rfl
+theorem distGlobals_H512_2 : envLookup distGlobals "H512_2" = some (.arr (Generated.Primitives.H512_2.map jsNumOfNat)) := rfl
+theorem distGlobals_H512_1 : envLookup distGlobals "H512_1" = some (.arr (Generated.Primitives.H512_1.map jsNumOfNat)) := rfl
+theorem distGlobals_H512_0 : envLookup distGlobals "H512_0" = some (.arr (Generated.Primitives.H512_0.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_ROT_Q : envLookup distGlobals "KECCAK_ROT_Q" = some (.arr (Generated.Primitives.KECCAK_ROT_Q.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_ROT_S : envLookup distGlobals "KECCAK_ROT_S" = some (.arr (Generated.Primitives.KECCAK_ROT_S.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_ROT_RS : envLookup distGlobals "KECCAK_ROT_RS" = some (.arr (Generated.Primitives.KECCAK_ROT_RS.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_ROT_MASK : envLookup distGlobals "KECCAK_ROT_MASK" = some (.arr (Generated.Primitives.KECCAK_ROT_MASK.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_RC_3 : envLookup distGlobals "KECCAK_RC_3" = some (.arr (Generated.Primitives.KECCAK_RC_3.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_RC_2 : envLookup distGlobals "KECCAK_RC_2" = some (.arr (Generated.Primitives.KECCAK_RC_2.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_RC_1 : envLookup distGlobals "KECCAK_RC_1" = some (.arr (Generated.Primitives.KECCAK_RC_1.map jsNumOfNat)) := rfl
+theorem distGlobals_KECCAK_RC_0 : envLookup distGlobals "KECCAK_RC_0" = some (.arr (Generated.Primitives.KECCAK_RC_0.map jsNumOfNat)) := rfl
 theorem distGlobals_VERIFIED_PRIMITIVES : envLookup distGlobals "VERIFIED_PRIMITIVES" = some verifiedPrimsJS := rfl
 theorem distGlobals_WOTS_HASH : envLookup distGlobals "WOTS_HASH" = some (jsNumOfNat 0) := rfl
 theorem distGlobals_WOTS_PK : envLookup distGlobals "WOTS_PK" = some (jsNumOfNat 1) := rfl
