@@ -3,9 +3,10 @@ import Spec.SlhDsa
 import CoreTS.Semantics
 import Generated.Primitives
 import Proofs.Hashes
+import Proofs.Limb16
 
 /-!
-# Verification of Pure-TS SHA-256, HMAC-SHA-256, and bytesEqualCore
+# Verification of 16-Bit Limb Pure-TS SHA-256, HMAC-SHA-256, and bytesEqualCore
 
 Proves Generated.Primitives.{sha256Core, hmacSha256Core, bytesEqualCore}
 equal Spec.{sha256, hmacSha256} and byte-list equality with zero sorry
@@ -14,7 +15,7 @@ and only standard Lean axioms.
 
 namespace Proofs.PrimSha256
 
-open CoreTS Spec Generated.Primitives
+open CoreTS Spec Generated.Primitives Proofs.Limb16
 
 /-! ## Clean CoreTS evaluation helpers (reused by SHA-512 & SHAKE256 proofs) -/
 
@@ -38,19 +39,12 @@ theorem tsMod_ok {a b : Nat} (ha : a ≤ MAX_SAFE_INT) (hb : b ≤ MAX_SAFE_INT)
     tsMod a b = .ok (a % b) := by
   unfold tsMod; simp only [ha, hb, hpos, and_self, ↓reduceIte]
 
-theorem tsU32_ok {a : Nat} (ha : a ≤ MAX_SAFE_INT) : tsU32 a = .ok (a % U32_LIMIT) := by
-  unfold tsU32; simp only [ha, ↓reduceIte]
-
-theorem tsU32_bv {x : BitVec 32} : tsU32 x.toNat = .ok x.toNat := by
-  have hx := x.isLt
-  rw [tsU32_ok (by unfold MAX_SAFE_INT; omega), Nat.mod_eq_of_lt (by unfold U32_LIMIT; omega)]
-
 theorem tsUshr32_ok {a s : Nat} (ha : a < U32_LIMIT) (hs : s < 32) : tsUshr32 a s = .ok (a >>> s) := by
   unfold tsUshr32; simp only [ha, hs, and_self, ↓reduceIte]
 
-theorem tsU32Shl_ok {a s : Nat} (ha : a < U32_LIMIT) (hs : s < 32) :
-    tsU32Shl a s = .ok ((a <<< s) % U32_LIMIT) := by
-  unfold tsU32Shl; simp only [ha, hs, and_self, ↓reduceIte]
+theorem tsShl32_ok {a s : Nat} (ha : a < U32_LIMIT) (hs : s < 32) (hpos : a * 2 ^ s < I32_POS_LIMIT) :
+    tsShl32 a s = .ok (a <<< s) := by
+  unfold tsShl32; simp only [ha, hs, hpos, and_self, ↓reduceIte]
 
 theorem tsBitAnd32_ok {a b : Nat} (ha : a < U32_LIMIT) (hb : b < U32_LIMIT) :
     tsBitAnd32 a b = .ok (a &&& b) := by
@@ -60,13 +54,9 @@ theorem tsBitXor32_ok {a b : Nat} (ha : a < U32_LIMIT) (hb : b < U32_LIMIT) :
     tsBitXor32 a b = .ok (a ^^^ b) := by
   unfold tsBitXor32; simp only [ha, hb, and_self, ↓reduceIte]
 
-theorem tsU32BitOr_ok {a b : Nat} (ha : a < U32_LIMIT) (hb : b < U32_LIMIT) :
-    tsU32BitOr a b = .ok (a ||| b) := by
-  unfold tsU32BitOr; simp only [ha, hb, and_self, ↓reduceIte]
-
-theorem tsU32BitNot_ok {a : Nat} (ha : a < U32_LIMIT) :
-    tsU32BitNot a = .ok ((U32_LIMIT - 1) - a) := by
-  unfold tsU32BitNot; simp only [ha, ↓reduceIte]
+theorem tsBitOr32_ok {a b : Nat} (ha : a < I32_POS_LIMIT) (hb : b < I32_POS_LIMIT) :
+    tsBitOr32 a b = .ok (a ||| b) := by
+  unfold tsBitOr32; simp only [ha, hb, and_self, ↓reduceIte]
 
 theorem tsBytesLen_ok {b : Spec.Bytes} (h : b.length ≤ MAX_SAFE_INT) : tsBytesLen b = .ok b.length := by
   unfold tsBytesLen; simp only [h, ↓reduceIte]
@@ -77,55 +67,53 @@ theorem tsBytesGet_ok {b : Spec.Bytes} {i : Nat} (h : i < b.length) : tsBytesGet
 theorem tsArrGet_ok {xs : List Nat} {i : Nat} (h : i < xs.length) : tsArrGet xs i = .ok (xs[i]'h) := by
   unfold tsArrGet; simp only [h, ↓reduceDIte]
 
-theorem tsArrGet_map_bv32 (w : List (BitVec 32)) (i : Nat) (hi : i < w.length) :
-    tsArrGet (w.map BitVec.toNat) i = .ok (w[i]!).toNat := by
-  rw [tsArrGet_ok (by simp [hi]), List.getElem_map, getElem!_pos w i hi]
-
 theorem tsBigOfNum_ok {a : Nat} (h : a ≤ MAX_SAFE_INT) : tsBigOfNum a = .ok a := by
   unfold tsBigOfNum; simp only [h, ↓reduceIte]
 
 theorem tsNumOfBig_ok {a : Nat} (h : a ≤ MAX_SAFE_INT) : tsNumOfBig a = .ok a := by
   unfold tsNumOfBig; simp only [h, ↓reduceIte]
 
-theorem u32_lt (w : BitVec 32) : w.toNat < U32_LIMIT := by
-  have := w.isLt; unfold U32_LIMIT; omega
+theorem lt16_u32 {a : Nat} (h : a < 65536) : a < U32_LIMIT := by unfold U32_LIMIT; omega
+theorem tsForRange_succ {α : Type} (step : α → Nat → TSM α) (init : α) (n : Nat)
+    (hn : n + 1 ≤ MAX_SAFE_INT) :
+    tsForRange (n + 1) init step = (tsForRange n init step >>= fun a => step a n) := by
+  unfold tsForRange
+  simp only [hn, show n ≤ MAX_SAFE_INT by omega, ↓reduceIte]
+  have hgo : ∀ m i acc, tsForRangeGo step i (m + 1) acc = (tsForRangeGo step i m acc >>= fun a => step a (i + m)) := by
+    intro m; induction m with
+    | zero => intro i acc; unfold tsForRangeGo; cases h : step acc i <;> simp [tsForRangeGo, bind, Except.bind, h]
+    | succ m ih =>
+      intro i acc; unfold tsForRangeGo
+      cases hstep : step acc i with
+      | error e => simp [bind, Except.bind]
+      | ok acc1 =>
+        simp only [bind, Except.bind]
+        rw [ih (i + 1) acc1, show i + 1 + m = i + (m + 1) by omega]; rfl
+  simpa using hgo n 0 init
 
-theorem u32_safe (w : BitVec 32) : w.toNat ≤ MAX_SAFE_INT := by
-  have := w.isLt; unfold MAX_SAFE_INT; omega
+theorem lt16_i32 {a : Nat} (h : a < 65536) : a < I32_POS_LIMIT := by unfold I32_POS_LIMIT; omega
 
-theorem u32_bv_xor (a b : BitVec 32) : a.toNat ^^^ b.toNat = (a ^^^ b).toNat := by simp [BitVec.toNat_xor]
-theorem u32_bv_and (a b : BitVec 32) : a.toNat &&& b.toNat = (a &&& b).toNat := by simp [BitVec.toNat_and]
-theorem u32_bv_or (a b : BitVec 32) : a.toNat ||| b.toNat = (a ||| b).toNat := by simp [BitVec.toNat_or]
-theorem u32_bv_not (a : BitVec 32) : (U32_LIMIT - 1) - a.toNat = (~~~a).toNat := by rw [BitVec.toNat_not]; rfl
-theorem u32_bv_add (a b : BitVec 32) : (a.toNat + b.toNat) % U32_LIMIT = (a + b).toNat := by simp [BitVec.toNat_add, U32_LIMIT]
-theorem u32_bv_add4 (a b c d : BitVec 32) : (a.toNat + b.toNat + c.toNat + d.toNat) % U32_LIMIT = (a + b + c + d).toNat := by
-  simp [BitVec.toNat_add, U32_LIMIT, Nat.add_mod]
-theorem u32_bv_add5 (a b c d e : BitVec 32) : (a.toNat + b.toNat + c.toNat + d.toNat + e.toNat) % U32_LIMIT = (a + b + c + d + e).toNat := by
-  simp [BitVec.toNat_add, U32_LIMIT, Nat.add_mod]
+theorem tsBitAnd_mask_ok (a m : Nat) (ha : a < 65536) (hm : m ≤ 16) :
+    tsBitAnd32 a (2 ^ m - 1) = .ok (a &&& (2 ^ m - 1)) :=
+  tsBitAnd32_ok (lt16_u32 ha) (by have : 2 ^ m ≤ 65536 := Nat.pow_le_pow_right (n := 2) (by decide) hm; unfold U32_LIMIT; omega)
 
-theorem bv32_rotr_eq (x : BitVec 32) (r : Nat) (hr0 : 0 < r) (hr1 : r < 32) :
-    (x >>> r) ||| (x <<< (32 - r)) = x.rotateRight r := by
-  apply BitVec.eq_of_getElem_eq
-  intro i hi
-  simp only [BitVec.getElem_or, BitVec.getElem_ushiftRight, BitVec.getElem_shiftLeft,
-             BitVec.getElem_rotateRight, Nat.mod_eq_of_lt hr1]
-  by_cases hlt : i < 32 - r
-  · have hlt2 : r + i < 32 := by omega
-    simp only [hlt, decide_true, Bool.not_true, Bool.false_and, Bool.or_false, ↓reduceDIte]
-    exact BitVec.getLsbD_eq_getElem hlt2
-  · have hge : 32 ≤ r + i := by omega
-    have hfalse : x.getLsbD (r + i) = false := by simp only [BitVec.getLsbD]; exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) hge))
-    simp only [hlt, decide_false, Bool.not_false, Bool.true_and, hfalse, Bool.false_or, ↓reduceDIte]
+theorem tsShl_mask_ok (a m s : Nat) (hm : m + s = 16) :
+    tsShl32 (a &&& (2 ^ m - 1)) s = .ok ((a &&& (2 ^ m - 1)) <<< s) := by
+  have hlt : a &&& (2 ^ m - 1) < 2 ^ m := by rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (Nat.two_pow_pos _)
+  have hm_le : m ≤ 16 := by omega
+  have hm16 : 2 ^ m ≤ 65536 := Nat.pow_le_pow_right (n := 2) (by decide) hm_le
+  have hmul : (a &&& (2 ^ m - 1)) * 2 ^ s < 65536 := by
+    calc (a &&& (2 ^ m - 1)) * 2 ^ s < 2 ^ m * 2 ^ s := Nat.mul_lt_mul_of_pos_right hlt (Nat.two_pow_pos _)
+      _ = 2 ^ (m + s) := (Nat.pow_add 2 _ _).symm
+      _ = 65536 := by rw [hm]
+  exact tsShl32_ok (Nat.lt_trans (Nat.lt_of_lt_of_le hlt hm16) (by unfold U32_LIMIT; decide)) (by omega) (Nat.lt_trans hmul (by unfold I32_POS_LIMIT; decide))
 
-theorem rotr32_correct (x : BitVec 32) (r : Nat) (hr0 : 0 < r) (hr1 : r < 32) :
-    rotr32 x.toNat r = .ok (x.rotateRight r).toNat := by
-  unfold rotr32
-  rw [tsUshr32_ok (u32_lt x) hr1, bind_ok,
-      tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok,
-      tsU32Shl_ok (u32_lt x) (by omega), bind_ok,
-      show x.toNat >>> r = (x >>> r).toNat from by simp [BitVec.toNat_ushiftRight],
-      show (x.toNat <<< (32 - r)) % U32_LIMIT = (x <<< (32 - r)).toNat from by simp [BitVec.toNat_shiftLeft, U32_LIMIT],
-      tsU32BitOr_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_or, bv32_rotr_eq x r hr0 hr1, tsU32_bv]
+theorem nat_repeat_eq_foldl {α} (f : α → α) (n : Nat) (x : α) :
+    Nat.repeat f n x = (List.range n).foldl (fun acc _ => f acc) x := by
+  induction n generalizing x with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, ← ih]; rfl
 
 theorem primToByteBig_correct (value len : Nat) (hlen : len * 8 ≤ MAX_SAFE_INT) :
     primToByteBig value len = .ok (Spec.toByte value len) := by
@@ -178,570 +166,805 @@ theorem sha256Pad_correct (msg : Spec.Bytes) (hmsg : msg.length ≤ 2 ^ 49) :
   rw [hzero, bind_ok, primToByteBig_correct _ 8 (by unfold MAX_SAFE_INT; omega), bind_ok]
   simp only [tsBytesConcat, List.flatten, List.append_eq, List.append_nil, List.append_assoc]
   have hsh : msg.length <<< 3 = 8 * msg.length := by rw [Nat.shiftLeft_eq]; omega
-  have hmod2 : (119 - msg.length % 64) % 64 = (64 - (msg.length + 9) % 64) % 64 := by omega
-  rw [hsh, hmod2]
+  rw [hsh]
 
-private theorem K256_eq : K256 = SHA256.K.map BitVec.toNat := by rfl
-private theorem H256_eq : H256 = SHA256.H0.map BitVec.toNat := by rfl
+/-! ## 16-bit limb SHA-256 constants & helpers -/
 
-theorem bv32_pack4 (b0 b1 b2 b3 : BitVec 8) :
-    ((BitVec.ofNat 32 b0.toNat <<< 24) ||| (BitVec.ofNat 32 b1.toNat <<< 16) |||
-     (BitVec.ofNat 32 b2.toNat <<< 8) ||| BitVec.ofNat 32 b3.toNat) =
-    (b0.zeroExtend 32 <<< 24) ||| (b1.zeroExtend 32 <<< 16) |||
-    (b2.zeroExtend 32 <<< 8) ||| b3.zeroExtend 32 := by
-  have hz : ∀ b : BitVec 8, BitVec.ofNat 32 b.toNat = b.zeroExtend 32 := by
-    intro b; apply BitVec.eq_of_toNat_eq
-    have hlt : b.toNat < 2 ^ 32 := by have := b.isLt; omega
-    simp [Nat.mod_eq_of_lt hlt]
-  rw [hz b0, hz b1, hz b2, hz b3]
+private theorem K256_HI_eq : K256_HI = SHA256.K.map w32Hi := rfl
+private theorem K256_LO_eq : K256_LO = SHA256.K.map w32Lo := rfl
+private theorem H256_HI_eq : H256_HI = SHA256.H0.map w32Hi := rfl
+private theorem H256_LO_eq : H256_LO = SHA256.H0.map w32Lo := rfl
 
-theorem bv32_concat4 (b0 b1 b2 b3 : BitVec 8) :
-    ((b0.zeroExtend 32 <<< 24) ||| (b1.zeroExtend 32 <<< 16) |||
-     (b2.zeroExtend 32 <<< 8) ||| b3.zeroExtend 32) =
-    (b0 ++ b1 ++ b2 ++ b3 : BitVec 32) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_append]
-  have h8 : ∀ (b : BitVec 8) (k : Nat), 8 ≤ k → b.getLsbD k = false := fun b k hk => by
-    simp only [BitVec.getLsbD]; exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) hk))
-  by_cases c1 : i < 8
-  · simp [c1, show i < 32 by omega, show i < 16 by omega, show i < 24 by omega]
-  · by_cases c2 : i < 16
-    · simp [c1, c2, h8 b3 i (by omega), show i < 32 by omega, show i < 24 by omega, show i - 8 < 8 by omega, show i - 8 < 32 by omega]
-    · by_cases c3 : i < 24
-      · simp [c1, c2, c3, h8 b3 i (by omega), h8 b2 (i - 8) (by omega), show i < 32 by omega, show ¬(i - 8 < 8) by omega, show i - 16 < 8 by omega, show i - 16 < 32 by omega, show i - 8 - 8 = i - 16 by omega]
-      · by_cases c4 : i < 32
-        · simp [c1, c2, c3, c4, h8 b3 i (by omega), h8 b2 (i - 8) (by omega), h8 b1 (i - 16) (by omega), show ¬(i - 8 < 8) by omega, show ¬(i - 8 - 8 < 8) by omega, show i - 24 < 32 by omega, show i - 8 - 8 - 8 = i - 24 by omega]
-        · simp [c1, c2, c3, c4]
+private theorem tsArrGet_w32Hi (w : List SHA256.Word) (i : Nat) (hi : i < w.length) :
+    tsArrGet (w.map w32Hi) i = .ok (w32Hi (w[i]!)) := by
+  rw [tsArrGet_ok (by simp [hi]), List.getElem_map, getElem!_pos w i hi]
 
-theorem pack4_bytes_be (b0 b1 b2 b3 : BitVec 8) :
-    (do
-      let t3 ← tsU32Shl b0.toNat 24
-      let t6 ← tsU32Shl b1.toNat 16
-      let t7 ← tsU32BitOr t3 t6
-      let t10 ← tsU32Shl b2.toNat 8
-      let t11 ← tsU32BitOr t7 t10
-      let t14 ← tsU32BitOr t11 b3.toNat
-      tsU32 t14) =
-    .ok ((b0 ++ b1 ++ b2 ++ b3 : BitVec 32).toNat) := by
-  have hb0 : b0.toNat < U32_LIMIT := by have := b0.isLt; unfold U32_LIMIT; omega
-  have hb1 : b1.toNat < U32_LIMIT := by have := b1.isLt; unfold U32_LIMIT; omega
-  have hb2 : b2.toNat < U32_LIMIT := by have := b2.isLt; unfold U32_LIMIT; omega
-  have hb3 : b3.toNat < U32_LIMIT := by have := b3.isLt; unfold U32_LIMIT; omega
-  have mod_eq : ∀ x : Nat, x < U32_LIMIT → x % 4294967296 = x := fun x hx => Nat.mod_eq_of_lt hx
-  rw [tsU32Shl_ok hb0 (by decide), bind_ok, tsU32Shl_ok hb1 (by decide), bind_ok]
-  have s0 : (b0.toNat <<< 24) % U32_LIMIT = (BitVec.ofNat 32 b0.toNat <<< 24).toNat := by
-    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, U32_LIMIT, mod_eq _ hb0]
-  have s1 : (b1.toNat <<< 16) % U32_LIMIT = (BitVec.ofNat 32 b1.toNat <<< 16).toNat := by
-    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, U32_LIMIT, mod_eq _ hb1]
-  have s2 : (b2.toNat <<< 8) % U32_LIMIT = (BitVec.ofNat 32 b2.toNat <<< 8).toNat := by
-    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, U32_LIMIT, mod_eq _ hb2]
-  have s3 : b3.toNat = (BitVec.ofNat 32 b3.toNat).toNat := by simp only [BitVec.toNat_ofNat, mod_eq _ hb3]
-  rw [s0, s1, tsU32BitOr_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_or]
-  rw [tsU32Shl_ok hb2 (by decide), bind_ok, s2, tsU32BitOr_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_or]
-  rw [s3, tsU32BitOr_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_or, tsU32_bv, bv32_pack4, bv32_concat4]
-
-theorem nat_repeat_eq_foldl {α} (f : α → α) (n : Nat) (x : α) :
-    Nat.repeat f n x = (List.range n).foldl (fun a _ => f a) x := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [Nat.repeat, ih, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+private theorem tsArrGet_w32Lo (w : List SHA256.Word) (i : Nat) (hi : i < w.length) :
+    tsArrGet (w.map w32Lo) i = .ok (w32Lo (w[i]!)) := by
+  rw [tsArrGet_ok (by simp [hi]), List.getElem_map, getElem!_pos w i hi]
 
 private theorem scheduleStep256_len (w : List SHA256.Word) : (SHA256.scheduleStep w).length = w.length + 1 := by
-  simp [SHA256.scheduleStep]
+  unfold SHA256.scheduleStep; simp
 
 private theorem schedule256_prefix_len (init : List SHA256.Word) (hinit : init.length = 16) (k : Nat) :
-    ((List.range k).foldl (fun w _ => SHA256.scheduleStep w) init).length = 16 + k := by
+    ((List.range k).foldl (fun acc _ => SHA256.scheduleStep acc) init).length = 16 + k := by
   induction k with
   | zero => simp [hinit]
   | succ k ih => rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, scheduleStep256_len, ih]; omega
 
-private theorem sha256_sched_step_ok (wk : List SHA256.Word) (t : Nat) (ht : t < 48) (hlen : wk.length = 16 + t) :
-    (do
-      let __t16 ← tsAdd t 16
-      let idx : Nat := __t16
-      let __t17 ← tsSub idx 15
-      let __el18 ← tsArrGet (wk.map BitVec.toNat) __t17
-      let x : Nat := __el18
-      let __t19 ← tsSub idx 2
-      let __el20 ← tsArrGet (wk.map BitVec.toNat) __t19
-      let y : Nat := __el20
-      let __r21 ← rotr32 x 7
-      let __r22 ← rotr32 x 18
-      let __t23 ← tsBitXor32 __r21 __r22
-      let __t24 ← tsUshr32 x 3
-      let __t25 ← tsBitXor32 __t23 __t24
-      let __u3226 ← tsU32 __t25
-      let s0 : Nat := __u3226
-      let __r27 ← rotr32 y 17
-      let __r28 ← rotr32 y 19
-      let __t29 ← tsBitXor32 __r27 __r28
-      let __t30 ← tsUshr32 y 10
-      let __t31 ← tsBitXor32 __t29 __t30
-      let __u3232 ← tsU32 __t31
-      let s1 : Nat := __u3232
-      let __t33 ← tsSub idx 7
-      let __el34 ← tsArrGet (wk.map BitVec.toNat) __t33
-      let __t35 ← tsAdd s1 __el34
-      let __t36 ← tsAdd __t35 s0
-      let __t37 ← tsSub idx 16
-      let __el38 ← tsArrGet (wk.map BitVec.toNat) __t37
-      let __t39 ← tsAdd __t36 __el38
-      let __u3240 ← tsU32 __t39
-      pure (wk.map BitVec.toNat ++ [__u3240])) =
-    .ok ((SHA256.scheduleStep wk).map BitVec.toNat) := by
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok]; dsimp only
-  rw [tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok,
-      show t + 16 - 15 = t + 1 by omega, tsArrGet_map_bv32 wk (t + 1) (by omega), bind_ok]
-  rw [tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok,
-      show t + 16 - 2 = t + 14 by omega, tsArrGet_map_bv32 wk (t + 14) (by omega), bind_ok]
-  let x := wk[t + 1]!; let y := wk[t + 14]!
-  rw [rotr32_correct x 7 (by decide) (by decide), bind_ok,
-      rotr32_correct x 18 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor,
-      tsUshr32_ok (u32_lt x) (by decide), bind_ok,
-      show x.toNat >>> 3 = (x >>> 3).toNat from by simp [BitVec.toNat_ushiftRight],
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]
-  rw [rotr32_correct y 17 (by decide) (by decide), bind_ok,
-      rotr32_correct y 19 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor,
-      tsUshr32_ok (u32_lt y) (by decide), bind_ok,
-      show y.toNat >>> 10 = (y >>> 10).toNat from by simp [BitVec.toNat_ushiftRight],
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]
-  rw [tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok,
-      show t + 16 - 7 = t + 9 by omega, tsArrGet_map_bv32 wk (t + 9) (by omega), bind_ok]
-  let w7 := wk[t + 9]!; let w16 := wk[t]!
-  have hs0_lt := (SHA256.ssig0 x).isLt; have hs1_lt := (SHA256.ssig1 y).isLt
-  have hw7_lt := w7.isLt; have hw16_lt := w16.isLt
-  rw [show (y.rotateRight 17 ^^^ y.rotateRight 19 ^^^ y >>> 10) = SHA256.ssig1 y from rfl,
-      show (x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ x >>> 3) = SHA256.ssig0 x from rfl]
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok,
-      show t + 16 - 16 = t by omega, tsArrGet_map_bv32 wk t (by omega), bind_ok,
-      tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsU32_ok (by unfold MAX_SAFE_INT; omega), bind_ok, u32_bv_add4, pure_eq_ok]
-  simp only [SHA256.scheduleStep, List.map_append, List.map_singleton, hlen]
-  rw [show 16 + t - 2 = t + 14 by omega, show 16 + t - 7 = t + 9 by omega,
-      show 16 + t - 15 = t + 1 by omega, show 16 + t - 16 = t by omega]
+private theorem sha256_s0_hi (x : BitVec 32) :
+    ((w32Hi x >>> 7) ||| ((w32Lo x &&& 127) <<< 9)) ^^^
+    ((w32Lo x >>> 2) ||| ((w32Hi x &&& 3) <<< 14)) ^^^
+    (w32Hi x >>> 3) = w32Hi (SHA256.ssig0 x) := by
+  unfold SHA256.ssig0
+  rw [show (127 : Nat) = 2 ^ 7 - 1 from rfl, show (3 : Nat) = 2 ^ 2 - 1 from rfl,
+      w32_rotr_lt16_hi x 7 (by decide) (by decide),
+      w32_rotr_ge16_hi x 2 (by decide) (by decide),
+      w32_shr_lt16_hi x 3 (by decide), w32_xor_hi, w32_xor_hi]
 
-private theorem sha256_round_step_ok (w : List SHA256.Word) (hw_len : w.length = 64)
-    (a b c d e f g h : SHA256.Word) (t : Nat) (ht : t < 64) :
-    (do
-      let __r49 ← rotr32 e.toNat 6; let __r50 ← rotr32 e.toNat 11
-      let __t51 ← tsBitXor32 __r49 __r50; let __r52 ← rotr32 e.toNat 25
-      let __t53 ← tsBitXor32 __t51 __r52; let __u3254 ← tsU32 __t53
-      let S1 : Nat := __u3254
-      let __t55 ← tsBitAnd32 e.toNat f.toNat; let __not56 ← tsU32BitNot e.toNat
-      let __u3257 ← tsU32 __not56; let __t58 ← tsBitAnd32 __u3257 g.toNat
-      let __t59 ← tsBitXor32 __t55 __t58; let __u3260 ← tsU32 __t59
-      let ch : Nat := __u3260
-      let __t61 ← tsAdd h.toNat S1; let __t62 ← tsAdd __t61 ch
-      let __el63 ← tsArrGet K256 t; let __t64 ← tsAdd __t62 __el63
-      let __el65 ← tsArrGet (w.map BitVec.toNat) t; let __t66 ← tsAdd __t64 __el65
-      let __u3267 ← tsU32 __t66; let t1 : Nat := __u3267
-      let __r68 ← rotr32 a.toNat 2; let __r69 ← rotr32 a.toNat 13
-      let __t70 ← tsBitXor32 __r68 __r69; let __r71 ← rotr32 a.toNat 22
-      let __t72 ← tsBitXor32 __t70 __r71; let __u3273 ← tsU32 __t72
-      let S0 : Nat := __u3273
-      let __t74 ← tsBitAnd32 a.toNat b.toNat; let __t75 ← tsBitAnd32 a.toNat c.toNat
-      let __t76 ← tsBitXor32 __t74 __t75; let __t77 ← tsBitAnd32 b.toNat c.toNat
-      let __t78 ← tsBitXor32 __t76 __t77; let __u3279 ← tsU32 __t78
-      let maj : Nat := __u3279
-      let __t80 ← tsAdd S0 maj; let __u3281 ← tsU32 __t80; let t2 : Nat := __u3281
-      let __t82 ← tsAdd d.toNat t1; let __u3283 ← tsU32 __t82
-      let __t84 ← tsAdd t1 t2; let __u3285 ← tsU32 __t84
-      pure (g.toNat, f.toNat, e.toNat, __u3283, c.toNat, b.toNat, a.toNat, __u3285)) =
-    .ok (let r := SHA256.round w (a, b, c, d, e, f, g, h) t
-         (r.2.2.2.2.2.2.2.toNat, r.2.2.2.2.2.2.1.toNat, r.2.2.2.2.2.1.toNat, r.2.2.2.2.1.toNat,
-          r.2.2.2.1.toNat, r.2.2.1.toNat, r.2.1.toNat, r.1.toNat)) := by
-  rw [rotr32_correct e 6 (by decide) (by decide), bind_ok,
-      rotr32_correct e 11 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor,
-      rotr32_correct e 25 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]; dsimp only
-  rw [tsBitAnd32_ok (u32_lt e) (u32_lt f), bind_ok, u32_bv_and,
-      tsU32BitNot_ok (u32_lt e), bind_ok, u32_bv_not, tsU32_bv, bind_ok,
-      tsBitAnd32_ok (u32_lt _) (u32_lt g), bind_ok, u32_bv_and,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]
-  have hkt : tsArrGet K256 t = .ok (SHA256.K[t]!).toNat := by
-    rw [K256_eq]; exact tsArrGet_map_bv32 SHA256.K t (by simp [SHA256.K]; omega)
-  have hwt : tsArrGet (w.map BitVec.toNat) t = .ok (w[t]!).toNat := tsArrGet_map_bv32 w t (by omega)
-  rw [show (e.rotateRight 6 ^^^ e.rotateRight 11 ^^^ e.rotateRight 25) = SHA256.bsig1 e from rfl,
-      show ((e &&& f) ^^^ (~~~e &&& g)) = SHA256.ch e f g from rfl]
-  have h1 := h.isLt; have h2 := (SHA256.bsig1 e).isLt; have h3 := (SHA256.ch e f g).isLt
-  have h4 := (SHA256.K[t]!).isLt; have h5 := (w[t]!).isLt
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      hkt, bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      hwt, bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsU32_ok (by unfold MAX_SAFE_INT; omega), bind_ok, u32_bv_add5]
-  let t1 := h + SHA256.bsig1 e + SHA256.ch e f g + SHA256.K[t]! + w[t]!
-  rw [rotr32_correct a 2 (by decide) (by decide), bind_ok,
-      rotr32_correct a 13 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor,
-      rotr32_correct a 22 (by decide) (by decide), bind_ok,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]
-  rw [tsBitAnd32_ok (u32_lt a) (u32_lt b), bind_ok, u32_bv_and,
-      tsBitAnd32_ok (u32_lt a) (u32_lt c), bind_ok, u32_bv_and,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor,
-      tsBitAnd32_ok (u32_lt b) (u32_lt c), bind_ok, u32_bv_and,
-      tsBitXor32_ok (u32_lt _) (u32_lt _), bind_ok, u32_bv_xor, tsU32_bv, bind_ok]
-  rw [show (a.rotateRight 2 ^^^ a.rotateRight 13 ^^^ a.rotateRight 22) = SHA256.bsig0 a from rfl,
-      show ((a &&& b) ^^^ (a &&& c) ^^^ (b &&& c)) = SHA256.maj a b c from rfl]
-  have h6 := (SHA256.bsig0 a).isLt; have h7 := (SHA256.maj a b c).isLt
-  have h8 := d.isLt; have h9 := t1.isLt
-  let t2 := SHA256.bsig0 a + SHA256.maj a b c
-  have h10 := t2.isLt
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsU32_ok (by unfold MAX_SAFE_INT; omega), bind_ok, u32_bv_add]
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsU32_ok (by unfold MAX_SAFE_INT; omega), bind_ok, u32_bv_add]
-  rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
-      tsU32_ok (by unfold MAX_SAFE_INT; omega), bind_ok, u32_bv_add, pure_eq_ok]; rfl
+private theorem sha256_s0_lo (x : BitVec 32) :
+    ((w32Lo x >>> 7) ||| ((w32Hi x &&& 127) <<< 9)) ^^^
+    ((w32Hi x >>> 2) ||| ((w32Lo x &&& 3) <<< 14)) ^^^
+    ((w32Lo x >>> 3) ||| ((w32Hi x &&& 7) <<< 13)) = w32Lo (SHA256.ssig0 x) := by
+  unfold SHA256.ssig0
+  rw [show (127 : Nat) = 2 ^ 7 - 1 from rfl, show (3 : Nat) = 2 ^ 2 - 1 from rfl, show (7 : Nat) = 2 ^ 3 - 1 from rfl,
+      w32_rotr_lt16_lo x 7 (by decide) (by decide),
+      w32_rotr_ge16_lo x 2 (by decide) (by decide),
+      w32_shr_lt16_lo x 3 (by decide) (by decide), w32_xor_lo, w32_xor_lo]
+
+private theorem sha256_s1_hi (y : BitVec 32) :
+    ((w32Lo y >>> 1) ||| ((w32Hi y &&& 1) <<< 15)) ^^^
+    ((w32Lo y >>> 3) ||| ((w32Hi y &&& 7) <<< 13)) ^^^
+    (w32Hi y >>> 10) = w32Hi (SHA256.ssig1 y) := by
+  unfold SHA256.ssig1
+  rw [show (1 : Nat) = 2 ^ 1 - 1 from rfl, show (7 : Nat) = 2 ^ 3 - 1 from rfl,
+      w32_rotr_ge16_hi y 1 (by decide) (by decide),
+      w32_rotr_ge16_hi y 3 (by decide) (by decide),
+      w32_shr_lt16_hi y 10 (by decide), w32_xor_hi, w32_xor_hi]
+
+private theorem sha256_s1_lo (y : BitVec 32) :
+    ((w32Hi y >>> 1) ||| ((w32Lo y &&& 1) <<< 15)) ^^^
+    ((w32Hi y >>> 3) ||| ((w32Lo y &&& 7) <<< 13)) ^^^
+    ((w32Lo y >>> 10) ||| ((w32Hi y &&& 1023) <<< 6)) = w32Lo (SHA256.ssig1 y) := by
+  unfold SHA256.ssig1
+  rw [show (1 : Nat) = 2 ^ 1 - 1 from rfl, show (7 : Nat) = 2 ^ 3 - 1 from rfl, show (1023 : Nat) = 2 ^ 10 - 1 from rfl,
+      w32_rotr_ge16_lo y 1 (by decide) (by decide),
+      w32_rotr_ge16_lo y 3 (by decide) (by decide),
+      w32_shr_lt16_lo y 10 (by decide) (by decide), w32_xor_lo, w32_xor_lo]
+
+private theorem sha256_S1_hi (e : BitVec 32) :
+    ((w32Hi e >>> 6) ||| ((w32Lo e &&& 63) <<< 10)) ^^^
+    ((w32Hi e >>> 11) ||| ((w32Lo e &&& 2047) <<< 5)) ^^^
+    ((w32Lo e >>> 9) ||| ((w32Hi e &&& 511) <<< 7)) = w32Hi (SHA256.bsig1 e) := by
+  unfold SHA256.bsig1
+  rw [show (63 : Nat) = 2 ^ 6 - 1 from rfl, show (2047 : Nat) = 2 ^ 11 - 1 from rfl, show (511 : Nat) = 2 ^ 9 - 1 from rfl,
+      w32_rotr_lt16_hi e 6 (by decide) (by decide),
+      w32_rotr_lt16_hi e 11 (by decide) (by decide),
+      w32_rotr_ge16_hi e 9 (by decide) (by decide), w32_xor_hi, w32_xor_hi]
+
+private theorem sha256_S1_lo (e : BitVec 32) :
+    ((w32Lo e >>> 6) ||| ((w32Hi e &&& 63) <<< 10)) ^^^
+    ((w32Lo e >>> 11) ||| ((w32Hi e &&& 2047) <<< 5)) ^^^
+    ((w32Hi e >>> 9) ||| ((w32Lo e &&& 511) <<< 7)) = w32Lo (SHA256.bsig1 e) := by
+  unfold SHA256.bsig1
+  rw [show (63 : Nat) = 2 ^ 6 - 1 from rfl, show (2047 : Nat) = 2 ^ 11 - 1 from rfl, show (511 : Nat) = 2 ^ 9 - 1 from rfl,
+      w32_rotr_lt16_lo e 6 (by decide) (by decide),
+      w32_rotr_lt16_lo e 11 (by decide) (by decide),
+      w32_rotr_ge16_lo e 9 (by decide) (by decide), w32_xor_lo, w32_xor_lo]
+
+private theorem sha256_S0_hi (a : BitVec 32) :
+    ((w32Hi a >>> 2) ||| ((w32Lo a &&& 3) <<< 14)) ^^^
+    ((w32Hi a >>> 13) ||| ((w32Lo a &&& 8191) <<< 3)) ^^^
+    ((w32Lo a >>> 6) ||| ((w32Hi a &&& 63) <<< 10)) = w32Hi (SHA256.bsig0 a) := by
+  unfold SHA256.bsig0
+  rw [show (3 : Nat) = 2 ^ 2 - 1 from rfl, show (8191 : Nat) = 2 ^ 13 - 1 from rfl, show (63 : Nat) = 2 ^ 6 - 1 from rfl,
+      w32_rotr_lt16_hi a 2 (by decide) (by decide),
+      w32_rotr_lt16_hi a 13 (by decide) (by decide),
+      w32_rotr_ge16_hi a 6 (by decide) (by decide), w32_xor_hi, w32_xor_hi]
+
+private theorem sha256_S0_lo (a : BitVec 32) :
+    ((w32Lo a >>> 2) ||| ((w32Hi a &&& 3) <<< 14)) ^^^
+    ((w32Lo a >>> 13) ||| ((w32Hi a &&& 8191) <<< 3)) ^^^
+    ((w32Hi a >>> 6) ||| ((w32Lo a &&& 63) <<< 10)) = w32Lo (SHA256.bsig0 a) := by
+  unfold SHA256.bsig0
+  rw [show (3 : Nat) = 2 ^ 2 - 1 from rfl, show (8191 : Nat) = 2 ^ 13 - 1 from rfl, show (63 : Nat) = 2 ^ 6 - 1 from rfl,
+      w32_rotr_lt16_lo a 2 (by decide) (by decide),
+      w32_rotr_lt16_lo a 13 (by decide) (by decide),
+      w32_rotr_ge16_lo a 6 (by decide) (by decide), w32_xor_lo, w32_xor_lo]
 
 theorem sha256Compress_correct (st : List SHA256.Word) (block : Spec.Bytes)
-    (hst : st.length = 8) (hbl : block.length = 64) :
-    sha256Compress (st.map BitVec.toNat) block = .ok ((SHA256.compress st block).map BitVec.toNat) := by
-  unfold sha256Compress
-  have hw0 : tsMapRange 16 (fun i => do
-      let __t1 ← tsMul 4 i; let j : Nat := __t1
-      let __el2 ← tsBytesGet block j; let __t3 ← tsU32Shl __el2 24
-      let __t4 ← tsAdd j 1; let __el5 ← tsBytesGet block __t4; let __t6 ← tsU32Shl __el5 16
-      let __t7 ← tsU32BitOr __t3 __t6
-      let __t8 ← tsAdd j 2; let __el9 ← tsBytesGet block __t8; let __t10 ← tsU32Shl __el9 8
-      let __t11 ← tsU32BitOr __t7 __t10
-      let __t12 ← tsAdd j 3; let __el13 ← tsBytesGet block __t12
-      let __t14 ← tsU32BitOr __t11 __el13; let __u3215 ← tsU32 __t14; pure __u3215) =
-      .ok ((SHA256.blockWords block).map BitVec.toNat) := by
-    rw [tsMapRange_eq_map _ (fun i => (SHA256.word block (4 * i)).toNat) 16 (by unfold MAX_SAFE_INT; omega)]
-    · simp [SHA256.blockWords, List.map_map, Function.comp]
-    · intro i hi
-      rw [tsMul_ok (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega), bind_ok]; dsimp only
-      have hj0 : 4 * i < block.length := by omega
-      have hj1 : 4 * i + 1 < block.length := by omega
-      have hj2 : 4 * i + 2 < block.length := by omega
-      have hj3 : 4 * i + 3 < block.length := by omega
-      have hb0 : (block[4 * i]'hj0).toNat < U32_LIMIT := by have := (block[4 * i]'hj0).isLt; unfold U32_LIMIT; omega
-      have hb1 : (block[4 * i + 1]'hj1).toNat < U32_LIMIT := by have := (block[4 * i + 1]'hj1).isLt; unfold U32_LIMIT; omega
-      have hb2 : (block[4 * i + 2]'hj2).toNat < U32_LIMIT := by have := (block[4 * i + 2]'hj2).isLt; unfold U32_LIMIT; omega
-      have hb3 : (block[4 * i + 3]'hj3).toNat < U32_LIMIT := by have := (block[4 * i + 3]'hj3).isLt; unfold U32_LIMIT; omega
-      have hp := pack4_bytes_be (block[4 * i]'hj0) (block[4 * i + 1]'hj1) (block[4 * i + 2]'hj2) (block[4 * i + 3]'hj3)
-      rw [tsU32Shl_ok hb0 (by decide), bind_ok, tsU32Shl_ok hb1 (by decide), bind_ok] at hp
-      have hlt0 : ((block[4 * i]'hj0).toNat <<< 24) % U32_LIMIT < U32_LIMIT := Nat.mod_lt _ (by decide)
-      have hlt1 : ((block[4 * i + 1]'hj1).toNat <<< 16) % U32_LIMIT < U32_LIMIT := Nat.mod_lt _ (by decide)
-      have hlt2 : ((block[4 * i + 2]'hj2).toNat <<< 8) % U32_LIMIT < U32_LIMIT := Nat.mod_lt _ (by decide)
-      rw [tsU32BitOr_ok hlt0 hlt1, bind_ok, tsU32Shl_ok hb2 (by decide), bind_ok] at hp
-      have hor1 : (((block[4 * i]'hj0).toNat <<< 24) % U32_LIMIT ||| ((block[4 * i + 1]'hj1).toNat <<< 16) % U32_LIMIT) < U32_LIMIT := by
-        have := (BitVec.ofNat 32 (((block[4 * i]'hj0).toNat <<< 24) % U32_LIMIT) ||| BitVec.ofNat 32 (((block[4 * i + 1]'hj1).toNat <<< 16) % U32_LIMIT)).isLt
-        simp only [BitVec.toNat_or, BitVec.toNat_ofNat] at this; unfold U32_LIMIT at hlt0 hlt1 this ⊢; rw [Nat.mod_eq_of_lt hlt0, Nat.mod_eq_of_lt hlt1] at this; exact this
-      rw [tsU32BitOr_ok hor1 hlt2, bind_ok] at hp
-      have hor2 : ((((block[4 * i]'hj0).toNat <<< 24) % U32_LIMIT ||| ((block[4 * i + 1]'hj1).toNat <<< 16) % U32_LIMIT) ||| ((block[4 * i + 2]'hj2).toNat <<< 8) % U32_LIMIT) < U32_LIMIT := by
-        have := (BitVec.ofNat 32 (((block[4 * i]'hj0).toNat <<< 24) % U32_LIMIT ||| ((block[4 * i + 1]'hj1).toNat <<< 16) % U32_LIMIT) ||| BitVec.ofNat 32 (((block[4 * i + 2]'hj2).toNat <<< 8) % U32_LIMIT)).isLt
-        simp only [BitVec.toNat_or, BitVec.toNat_ofNat] at this; unfold U32_LIMIT at hor1 hlt2 this ⊢; rw [Nat.mod_eq_of_lt hor1, Nat.mod_eq_of_lt hlt2] at this; exact this
-      rw [tsU32BitOr_ok hor2 hb3, bind_ok] at hp
-      rw [tsBytesGet_ok hj0, bind_ok, tsU32Shl_ok hb0 (by decide), bind_ok,
-          tsAdd_ok (a := 4 * i) (b := 1) (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok hj1, bind_ok,
-          tsU32Shl_ok hb1 (by decide), bind_ok, tsU32BitOr_ok hlt0 hlt1, bind_ok,
-          tsAdd_ok (a := 4 * i) (b := 2) (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok hj2, bind_ok,
-          tsU32Shl_ok hb2 (by decide), bind_ok, tsU32BitOr_ok hor1 hlt2, bind_ok,
-          tsAdd_ok (a := 4 * i) (b := 3) (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok hj3, bind_ok,
-          tsU32BitOr_ok hor2 hb3, bind_ok, hp]
-      unfold SHA256.word
-      rw [getElem!_pos block (4 * i) hj0, getElem!_pos block (4 * i + 1) hj1,
-          getElem!_pos block (4 * i + 2) hj2, getElem!_pos block (4 * i + 3) hj3]
-  rw [hw0, bind_ok]; dsimp only
-  have hw_sched : tsForRange 48 ((SHA256.blockWords block).map BitVec.toNat) (fun w t => do
-      let __t16 ← tsAdd t 16; let idx : Nat := __t16
-      let __t17 ← tsSub idx 15; let __el18 ← tsArrGet w __t17; let x : Nat := __el18
-      let __t19 ← tsSub idx 2; let __el20 ← tsArrGet w __t19; let y : Nat := __el20
-      let __r21 ← rotr32 x 7; let __r22 ← rotr32 x 18; let __t23 ← tsBitXor32 __r21 __r22
-      let __t24 ← tsUshr32 x 3; let __t25 ← tsBitXor32 __t23 __t24; let __u3226 ← tsU32 __t25; let s0 : Nat := __u3226
-      let __r27 ← rotr32 y 17; let __r28 ← rotr32 y 19; let __t29 ← tsBitXor32 __r27 __r28
-      let __t30 ← tsUshr32 y 10; let __t31 ← tsBitXor32 __t29 __t30; let __u3232 ← tsU32 __t31; let s1 : Nat := __u3232
-      let __t33 ← tsSub idx 7; let __el34 ← tsArrGet w __t33
-      let __t35 ← tsAdd s1 __el34; let __t36 ← tsAdd __t35 s0
-      let __t37 ← tsSub idx 16; let __el38 ← tsArrGet w __t37
-      let __t39 ← tsAdd __t36 __el38; let __u3240 ← tsU32 __t39
-      let w := w ++ [__u3240]; pure w) = .ok ((SHA256.schedule block).map BitVec.toNat) := by
-    let pureSched (wNat : List Nat) (_ : Nat) : List Nat :=
-      (SHA256.scheduleStep (wNat.map (BitVec.ofNat 32))).map BitVec.toNat
-    have hcomp : (BitVec.ofNat 32 ∘ BitVec.toNat) = id := by funext x; simp
-    have hfold_map : ∀ k,
-        (List.range k).foldl pureSched ((SHA256.blockWords block).map BitVec.toNat) =
-        ((List.range k).foldl (fun w _ => SHA256.scheduleStep w) (SHA256.blockWords block)).map BitVec.toNat := by
-      intro k; induction k with
-      | zero => rfl
-      | succ k ih =>
-        rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-            List.foldl_append, List.foldl_cons, List.foldl_nil, ih]
-        simp only [pureSched, List.map_map, hcomp, List.map_id]
-    have hsched_eq : SHA256.schedule block =
-        (List.range 48).foldl (fun w _ => SHA256.scheduleStep w) (SHA256.blockWords block) :=
-      nat_repeat_eq_foldl SHA256.scheduleStep 48 (SHA256.blockWords block)
-    rw [hsched_eq, ← hfold_map 48]
-    have h := tsForRange_eq_foldl (α := List Nat) (count := 48) (init := (SHA256.blockWords block).map BitVec.toNat) (pureStep := pureSched)
-      (step := fun w t => do
-        let __t16 ← tsAdd t 16; let idx : Nat := __t16
-        let __t17 ← tsSub idx 15; let __el18 ← tsArrGet w __t17; let x : Nat := __el18
-        let __t19 ← tsSub idx 2; let __el20 ← tsArrGet w __t19; let y : Nat := __el20
-        let __r21 ← rotr32 x 7; let __r22 ← rotr32 x 18; let __t23 ← tsBitXor32 __r21 __r22
-        let __t24 ← tsUshr32 x 3; let __t25 ← tsBitXor32 __t23 __t24; let __u3226 ← tsU32 __t25; let s0 : Nat := __u3226
-        let __r27 ← rotr32 y 17; let __r28 ← rotr32 y 19; let __t29 ← tsBitXor32 __r27 __r28
-        let __t30 ← tsUshr32 y 10; let __t31 ← tsBitXor32 __t29 __t30; let __u3232 ← tsU32 __t31; let s1 : Nat := __u3232
-        let __t33 ← tsSub idx 7; let __el34 ← tsArrGet w __t33
-        let __t35 ← tsAdd s1 __el34; let __t36 ← tsAdd __t35 s0
-        let __t37 ← tsSub idx 16; let __el38 ← tsArrGet w __t37
-        let __t39 ← tsAdd __t36 __el38; let __u3240 ← tsU32 __t39
-        let w := w ++ [__u3240]; pure w)
-      (by unfold MAX_SAFE_INT; omega)
+    (hst : st.length = 8) (hb : block.length = 64) :
+    sha256Compress (st.map w32Hi) (st.map w32Lo) block =
+      .ok { hi := (SHA256.compress st block).map w32Hi, lo := (SHA256.compress st block).map w32Lo } := by
+  unfold sha256Compress SHA256.compress
+  dsimp only
+  have hbw : tsForRange 16 (([] : List Nat), ([] : List Nat)) (fun (wHi, wLo) i => do
+      let __t1 ← tsMul 4 i
+      let j : Nat := __t1
+      let __el2 ← tsBytesGet block j
+      let __t3 ← tsShl32 __el2 8
+      let __t4 ← tsAdd j 1
+      let __el5 ← tsBytesGet block __t4
+      let __t6 ← tsBitOr32 __t3 __el5
+      let wHi := wHi ++ [__t6]
+      let __t7 ← tsAdd j 2
+      let __el8 ← tsBytesGet block __t7
+      let __t9 ← tsShl32 __el8 8
+      let __t10 ← tsAdd j 3
+      let __el11 ← tsBytesGet block __t10
+      let __t12 ← tsBitOr32 __t9 __el11
+      let wLo := wLo ++ [__t12]
+      pure (wHi, wLo)) =
+      .ok ((SHA256.blockWords block).map w32Hi, (SHA256.blockWords block).map w32Lo) := by
+    have hstep := tsForRange_eq_foldl
+      (fun (acc : List Nat × List Nat) i => do
+        let __t1 ← tsMul 4 i; let j := __t1
+        let __el2 ← tsBytesGet block j; let __t3 ← tsShl32 __el2 8
+        let __t4 ← tsAdd j 1; let __el5 ← tsBytesGet block __t4
+        let __t6 ← tsBitOr32 __t3 __el5; let wHi := acc.1 ++ [__t6]
+        let __t7 ← tsAdd j 2; let __el8 ← tsBytesGet block __t7
+        let __t9 ← tsShl32 __el8 8; let __t10 ← tsAdd j 3
+        let __el11 ← tsBytesGet block __t10; let __t12 ← tsBitOr32 __t9 __el11
+        let wLo := acc.2 ++ [__t12]; pure (wHi, wLo))
+      (fun (acc : List Nat × List Nat) i =>
+        (acc.1 ++ [w32Hi (SHA256.word block (4 * i))], acc.2 ++ [w32Lo (SHA256.word block (4 * i))]))
+      16 ([], []) (by unfold MAX_SAFE_INT; omega)
       (by
-        intro t s ht hs; rw [hfold_map t] at hs; subst hs
-        generalize hwk : (List.range t).foldl (fun w _ => SHA256.scheduleStep w) (SHA256.blockWords block) = wk
-        have hlen : wk.length = 16 + t := hwk ▸ schedule256_prefix_len _ (by simp [SHA256.blockWords]) t
-        rw [sha256_sched_step_ok wk t ht hlen]
-        simp only [pureSched, List.map_map, hcomp, List.map_id])
-    exact h
-  erw [hw_sched]; rw [bind_ok]
-  rw [tsArrGet_map_bv32 st 0 (by omega), bind_ok, tsArrGet_map_bv32 st 1 (by omega), bind_ok,
-      tsArrGet_map_bv32 st 2 (by omega), bind_ok, tsArrGet_map_bv32 st 3 (by omega), bind_ok,
-      tsArrGet_map_bv32 st 4 (by omega), bind_ok, tsArrGet_map_bv32 st 5 (by omega), bind_ok,
-      tsArrGet_map_bv32 st 6 (by omega), bind_ok, tsArrGet_map_bv32 st 7 (by omega), bind_ok]
+        intro i acc hi _
+        have h0 : 4 * i < block.length := by omega
+        have h1 : 4 * i + 1 < block.length := by omega
+        have h2 : 4 * i + 2 < block.length := by omega
+        have h3 : 4 * i + 3 < block.length := by omega
+        have hb0 := (block[4 * i]'h0).isLt; have hb1 := (block[4 * i + 1]'h1).isLt
+        have hb2 := (block[4 * i + 2]'h2).isLt; have hb3 := (block[4 * i + 3]'h3).isLt
+        rw [tsMul_ok (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega), bind_ok]
+        dsimp only
+        rw [tsBytesGet_ok h0, bind_ok,
+            tsShl32_ok (by unfold U32_LIMIT; omega) (by omega) (by unfold I32_POS_LIMIT; omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok h1, bind_ok,
+            tsBitOr32_ok (by rw [Nat.shiftLeft_eq]; unfold I32_POS_LIMIT; omega) (by unfold I32_POS_LIMIT; omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok h2, bind_ok,
+            tsShl32_ok (by unfold U32_LIMIT; omega) (by omega) (by unfold I32_POS_LIMIT; omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsBytesGet_ok h3, bind_ok,
+            tsBitOr32_ok (by rw [Nat.shiftLeft_eq]; unfold I32_POS_LIMIT; omega) (by unfold I32_POS_LIMIT; omega), bind_ok]
+        dsimp only [SHA256.word]
+        rw [getElem!_pos block (4 * i) h0, getElem!_pos block (4 * i + 1) h1,
+            getElem!_pos block (4 * i + 2) h2, getElem!_pos block (4 * i + 3) h3,
+            w32_bytes_hi, w32_bytes_lo]; rfl)
+    have hfold : ∀ k, (List.range k).foldl (fun (acc : List Nat × List Nat) i =>
+        (acc.1 ++ [w32Hi (SHA256.word block (4 * i))], acc.2 ++ [w32Lo (SHA256.word block (4 * i))])) ([], []) =
+        (((List.range k).map fun i => SHA256.word block (4 * i)).map w32Hi,
+         ((List.range k).map fun i => SHA256.word block (4 * i)).map w32Lo) := by
+      intro k; induction k with
+      | zero => simp
+      | succ k ih => rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, ih]; simp
+    simpa [SHA256.blockWords, hfold 16] using hstep
+  rw [hbw, bind_ok]
+  let stepSched : List Nat × List Nat → Nat → TSM (List Nat × List Nat) := fun (wLo, wHi) t => do
+        let __t13 ← tsAdd t 16
+        let idx : Nat := __t13
+        let __t14 ← tsSub idx 15
+        let __el15 ← tsArrGet wHi __t14
+        let xh : Nat := __el15
+        let __t16 ← tsSub idx 15
+        let __el17 ← tsArrGet wLo __t16
+        let xl : Nat := __el17
+        let __t18 ← tsUshr32 xh 7
+        let __t19 ← tsBitAnd32 xl 127
+        let __t20 ← tsShl32 __t19 9
+        let __t21 ← tsBitOr32 __t18 __t20
+        let __t22 ← tsUshr32 xl 2
+        let __t23 ← tsBitAnd32 xh 3
+        let __t24 ← tsShl32 __t23 14
+        let __t25 ← tsBitOr32 __t22 __t24
+        let __t26 ← tsBitXor32 __t21 __t25
+        let __t27 ← tsUshr32 xh 3
+        let __t28 ← tsBitXor32 __t26 __t27
+        let s0h : Nat := __t28
+        let __t29 ← tsUshr32 xl 7
+        let __t30 ← tsBitAnd32 xh 127
+        let __t31 ← tsShl32 __t30 9
+        let __t32 ← tsBitOr32 __t29 __t31
+        let __t33 ← tsUshr32 xh 2
+        let __t34 ← tsBitAnd32 xl 3
+        let __t35 ← tsShl32 __t34 14
+        let __t36 ← tsBitOr32 __t33 __t35
+        let __t37 ← tsBitXor32 __t32 __t36
+        let __t38 ← tsUshr32 xl 3
+        let __t39 ← tsBitAnd32 xh 7
+        let __t40 ← tsShl32 __t39 13
+        let __t41 ← tsBitOr32 __t38 __t40
+        let __t42 ← tsBitXor32 __t37 __t41
+        let s0l : Nat := __t42
+        let __t43 ← tsSub idx 2
+        let __el44 ← tsArrGet wHi __t43
+        let yh : Nat := __el44
+        let __t45 ← tsSub idx 2
+        let __el46 ← tsArrGet wLo __t45
+        let yl : Nat := __el46
+        let __t47 ← tsUshr32 yl 1
+        let __t48 ← tsBitAnd32 yh 1
+        let __t49 ← tsShl32 __t48 15
+        let __t50 ← tsBitOr32 __t47 __t49
+        let __t51 ← tsUshr32 yl 3
+        let __t52 ← tsBitAnd32 yh 7
+        let __t53 ← tsShl32 __t52 13
+        let __t54 ← tsBitOr32 __t51 __t53
+        let __t55 ← tsBitXor32 __t50 __t54
+        let __t56 ← tsUshr32 yh 10
+        let __t57 ← tsBitXor32 __t55 __t56
+        let s1h : Nat := __t57
+        let __t58 ← tsUshr32 yh 1
+        let __t59 ← tsBitAnd32 yl 1
+        let __t60 ← tsShl32 __t59 15
+        let __t61 ← tsBitOr32 __t58 __t60
+        let __t62 ← tsUshr32 yh 3
+        let __t63 ← tsBitAnd32 yl 7
+        let __t64 ← tsShl32 __t63 13
+        let __t65 ← tsBitOr32 __t62 __t64
+        let __t66 ← tsBitXor32 __t61 __t65
+        let __t67 ← tsUshr32 yl 10
+        let __t68 ← tsBitAnd32 yh 1023
+        let __t69 ← tsShl32 __t68 6
+        let __t70 ← tsBitOr32 __t67 __t69
+        let __t71 ← tsBitXor32 __t66 __t70
+        let s1l : Nat := __t71
+        let __t72 ← tsSub idx 7
+        let __el73 ← tsArrGet wLo __t72
+        let __t74 ← tsAdd s1l __el73
+        let __t75 ← tsAdd __t74 s0l
+        let __t76 ← tsSub idx 16
+        let __el77 ← tsArrGet wLo __t76
+        let __t78 ← tsAdd __t75 __el77
+        let loSum : Nat := __t78
+        let __t79 ← tsSub idx 7
+        let __el80 ← tsArrGet wHi __t79
+        let __t81 ← tsAdd s1h __el80
+        let __t82 ← tsAdd __t81 s0h
+        let __t83 ← tsSub idx 16
+        let __el84 ← tsArrGet wHi __t83
+        let __t85 ← tsAdd __t82 __el84
+        let __t86 ← tsUshr32 loSum 16
+        let __t87 ← tsAdd __t85 __t86
+        let hiSum : Nat := __t87
+        let __t88 ← tsBitAnd32 loSum 65535
+        let wLo := wLo ++ [__t88]
+        let __t89 ← tsBitAnd32 hiSum 65535
+        let wHi := wHi ++ [__t89]
+        pure (wLo, wHi)
+  have hsched : tsForRange 48 ((SHA256.blockWords block).map w32Lo, (SHA256.blockWords block).map w32Hi) stepSched =
+      .ok ((SHA256.schedule block).map w32Lo, (SHA256.schedule block).map w32Hi) := by
+    have hinv : ∀ k ≤ 48,
+        tsForRange k ((SHA256.blockWords block).map w32Lo, (SHA256.blockWords block).map w32Hi) stepSched =
+        .ok (((List.range k).foldl (fun acc _ => SHA256.scheduleStep acc) (SHA256.blockWords block)).map w32Lo,
+             ((List.range k).foldl (fun acc _ => SHA256.scheduleStep acc) (SHA256.blockWords block)).map w32Hi) := by
+      intro k hk
+      induction k with
+      | zero => simp [tsForRange, tsForRangeGo]
+      | succ k ih =>
+        rw [tsForRange_succ _ _ k (by unfold MAX_SAFE_INT; omega), ih (by omega), bind_ok,
+            List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+        generalize hwk : (List.range k).foldl (fun acc _ => SHA256.scheduleStep acc) (SHA256.blockWords block) = wk
+        have hlen : wk.length = 16 + k := by rw [← hwk]; exact schedule256_prefix_len _ (by simp [SHA256.blockWords]) k
+        dsimp only [stepSched]
+        rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok]
+        rw [tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok, tsArrGet_w32Hi wk _ (by omega), bind_ok,
+            tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok, tsArrGet_w32Lo wk _ (by omega), bind_ok]
+        have hxH := w32Hi_lt wk[k + 16 - 15]!; have hxL := w32Lo_lt wk[k + 16 - 15]!
+        rw [tsUshr32_ok (lt16_u32 hxH) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 7 hxL (by omega), bind_ok, tsShl_mask_ok _ 7 9 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hxH)) (lt16_i32 (nat_masked_shl_lt16 (k := 9) (by omega))), bind_ok,
+            tsUshr32_ok (lt16_u32 hxL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 2 hxH (by omega), bind_ok, tsShl_mask_ok _ 2 14 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hxL)) (lt16_i32 (nat_masked_shl_lt16 (k := 14) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hxH) (nat_masked_shl_lt16 (k := 9) (by omega))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hxL) (nat_masked_shl_lt16 (k := 14) (by omega)))), bind_ok,
+            tsUshr32_ok (lt16_u32 hxH) (by omega), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 hxH) (nat_masked_shl_lt16 (k := 9) (by omega)))
+                                                  (nat_or_lt16 (nat_shr_lt16 hxL) (nat_masked_shl_lt16 (k := 14) (by omega)))))
+                          (lt16_u32 (nat_shr_lt16 hxH)), bind_ok]
+        rw [show ((w32Hi wk[k + 16 - 15]! >>> 7) ||| ((w32Lo wk[k + 16 - 15]! &&& (2 ^ 7 - 1)) <<< 9)) ^^^
+                 ((w32Lo wk[k + 16 - 15]! >>> 2) ||| ((w32Hi wk[k + 16 - 15]! &&& (2 ^ 2 - 1)) <<< 14)) ^^^
+                 (w32Hi wk[k + 16 - 15]! >>> 3) = w32Hi (SHA256.ssig0 wk[k + 16 - 15]!) from sha256_s0_hi _]
+        rw [tsUshr32_ok (lt16_u32 hxL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 7 hxH (by omega), bind_ok, tsShl_mask_ok _ 7 9 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hxL)) (lt16_i32 (nat_masked_shl_lt16 (k := 9) (by omega))), bind_ok,
+            tsUshr32_ok (lt16_u32 hxH) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 2 hxL (by omega), bind_ok, tsShl_mask_ok _ 2 14 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hxH)) (lt16_i32 (nat_masked_shl_lt16 (k := 14) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hxL) (nat_masked_shl_lt16 (k := 9) (by omega))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hxH) (nat_masked_shl_lt16 (k := 14) (by omega)))), bind_ok,
+            tsUshr32_ok (lt16_u32 hxL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 3 hxH (by omega), bind_ok, tsShl_mask_ok _ 3 13 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hxL)) (lt16_i32 (nat_masked_shl_lt16 (k := 13) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 hxL) (nat_masked_shl_lt16 (k := 9) (by omega)))
+                                                  (nat_or_lt16 (nat_shr_lt16 hxH) (nat_masked_shl_lt16 (k := 14) (by omega)))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hxL) (nat_masked_shl_lt16 (k := 13) (by omega)))), bind_ok]
+        rw [show ((w32Lo wk[k + 16 - 15]! >>> 7) ||| ((w32Hi wk[k + 16 - 15]! &&& (2 ^ 7 - 1)) <<< 9)) ^^^
+                 ((w32Hi wk[k + 16 - 15]! >>> 2) ||| ((w32Lo wk[k + 16 - 15]! &&& (2 ^ 2 - 1)) <<< 14)) ^^^
+                 ((w32Lo wk[k + 16 - 15]! >>> 3) ||| ((w32Hi wk[k + 16 - 15]! &&& (2 ^ 3 - 1)) <<< 13)) =
+                 w32Lo (SHA256.ssig0 wk[k + 16 - 15]!) from sha256_s0_lo _]
+        rw [tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok, tsArrGet_w32Hi wk _ (by omega), bind_ok,
+            tsSub_ok (by unfold MAX_SAFE_INT; omega) (by omega), bind_ok, tsArrGet_w32Lo wk _ (by omega), bind_ok]
+        have hyH := w32Hi_lt wk[k + 16 - 2]!; have hyL := w32Lo_lt wk[k + 16 - 2]!
+        rw [tsUshr32_ok (lt16_u32 hyL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 1 hyH (by omega), bind_ok, tsShl_mask_ok _ 1 15 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hyL)) (lt16_i32 (nat_masked_shl_lt16 (k := 15) (by omega))), bind_ok,
+            tsUshr32_ok (lt16_u32 hyL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 3 hyH (by omega), bind_ok, tsShl_mask_ok _ 3 13 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hyL)) (lt16_i32 (nat_masked_shl_lt16 (k := 13) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hyL) (nat_masked_shl_lt16 (k := 15) (by omega))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hyL) (nat_masked_shl_lt16 (k := 13) (by omega)))), bind_ok,
+            tsUshr32_ok (lt16_u32 hyH) (by omega), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 hyL) (nat_masked_shl_lt16 (k := 15) (by omega)))
+                                                  (nat_or_lt16 (nat_shr_lt16 hyL) (nat_masked_shl_lt16 (k := 13) (by omega)))))
+                          (lt16_u32 (nat_shr_lt16 hyH)), bind_ok]
+        rw [show ((w32Lo wk[k + 16 - 2]! >>> 1) ||| ((w32Hi wk[k + 16 - 2]! &&& (2 ^ 1 - 1)) <<< 15)) ^^^
+                 ((w32Lo wk[k + 16 - 2]! >>> 3) ||| ((w32Hi wk[k + 16 - 2]! &&& (2 ^ 3 - 1)) <<< 13)) ^^^
+                 (w32Hi wk[k + 16 - 2]! >>> 10) = w32Hi (SHA256.ssig1 wk[k + 16 - 2]!) from sha256_s1_hi _]
+        rw [tsUshr32_ok (lt16_u32 hyH) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 1 hyL (by omega), bind_ok, tsShl_mask_ok _ 1 15 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hyH)) (lt16_i32 (nat_masked_shl_lt16 (k := 15) (by omega))), bind_ok,
+            tsUshr32_ok (lt16_u32 hyH) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 3 hyL (by omega), bind_ok, tsShl_mask_ok _ 3 13 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hyH)) (lt16_i32 (nat_masked_shl_lt16 (k := 13) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hyH) (nat_masked_shl_lt16 (k := 15) (by omega))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hyH) (nat_masked_shl_lt16 (k := 13) (by omega)))), bind_ok,
+            tsUshr32_ok (lt16_u32 hyL) (by omega), bind_ok,
+            tsBitAnd_mask_ok _ 10 hyH (by omega), bind_ok, tsShl_mask_ok _ 10 6 (by omega), bind_ok,
+            tsBitOr32_ok (lt16_i32 (nat_shr_lt16 hyL)) (lt16_i32 (nat_masked_shl_lt16 (k := 6) (by omega))), bind_ok,
+            tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 hyH) (nat_masked_shl_lt16 (k := 15) (by omega)))
+                                                  (nat_or_lt16 (nat_shr_lt16 hyH) (nat_masked_shl_lt16 (k := 13) (by omega)))))
+                          (lt16_u32 (nat_or_lt16 (nat_shr_lt16 hyL) (nat_masked_shl_lt16 (k := 6) (by omega)))), bind_ok]
+        rw [show ((w32Hi wk[k + 16 - 2]! >>> 1) ||| ((w32Lo wk[k + 16 - 2]! &&& (2 ^ 1 - 1)) <<< 15)) ^^^
+                 ((w32Hi wk[k + 16 - 2]! >>> 3) ||| ((w32Lo wk[k + 16 - 2]! &&& (2 ^ 3 - 1)) <<< 13)) ^^^
+                 ((w32Lo wk[k + 16 - 2]! >>> 10) ||| ((w32Hi wk[k + 16 - 2]! &&& (2 ^ 10 - 1)) <<< 6)) =
+                 w32Lo (SHA256.ssig1 wk[k + 16 - 2]!) from sha256_s1_lo _]
+        have h1 := w32Lo_lt (SHA256.ssig1 wk[k + 16 - 2]!); have h2 := w32Lo_lt wk[k + 16 - 7]!
+        have h3 := w32Lo_lt (SHA256.ssig0 wk[k + 16 - 15]!); have h4 := w32Lo_lt wk[k + 16 - 16]!
+        have h5 := w32Hi_lt (SHA256.ssig1 wk[k + 16 - 2]!); have h6 := w32Hi_lt wk[k + 16 - 7]!
+        have h7 := w32Hi_lt (SHA256.ssig0 wk[k + 16 - 15]!); have h8 := w32Hi_lt wk[k + 16 - 16]!
+        rw [bind_ok, tsArrGet_w32Lo wk _ (by omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+            bind_ok, tsArrGet_w32Lo wk _ (by omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+            bind_ok, tsArrGet_w32Hi wk _ (by omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+            bind_ok, tsArrGet_w32Hi wk _ (by omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+            tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+            tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+            tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+            tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok]
+        rw [w32_add4_lo, w32_add4_hi]
+        simp [SHA256.scheduleStep, hlen, Nat.add_comm]; rfl
+    simpa [SHA256.schedule, nat_repeat_eq_foldl] using hinv 48 (Nat.le_refl 48)
+  rw [hsched, bind_ok]
   let w := SHA256.schedule block
-  have hw_len : w.length = 64 := by rw [show w = (List.range 48).foldl (fun x _ => SHA256.scheduleStep x) (SHA256.blockWords block) from nat_repeat_eq_foldl _ 48 _]; exact schedule256_prefix_len _ (by simp [SHA256.blockWords]) 48
-  let toTuple (r : SHA256.Word × SHA256.Word × SHA256.Word × SHA256.Word ×
-                   SHA256.Word × SHA256.Word × SHA256.Word × SHA256.Word) :
-      Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat :=
-    (r.2.2.2.2.2.2.2.toNat, r.2.2.2.2.2.2.1.toNat, r.2.2.2.2.2.1.toNat, r.2.2.2.2.1.toNat,
-     r.2.2.2.1.toNat, r.2.2.1.toNat, r.2.1.toNat, r.1.toNat)
-  let initR := (st[0]!, st[1]!, st[2]!, st[3]!, st[4]!, st[5]!, st[6]!, st[7]!)
-  have hrounds : tsForRange 64 (toTuple initR)
-      (fun (h, g, f, e, d, c, b, a) t => do
-        let __r49 ← rotr32 e 6; let __r50 ← rotr32 e 11; let __t51 ← tsBitXor32 __r49 __r50
-        let __r52 ← rotr32 e 25; let __t53 ← tsBitXor32 __t51 __r52; let __u3254 ← tsU32 __t53; let S1 : Nat := __u3254
-        let __t55 ← tsBitAnd32 e f; let __not56 ← tsU32BitNot e; let __u3257 ← tsU32 __not56
-        let __t58 ← tsBitAnd32 __u3257 g; let __t59 ← tsBitXor32 __t55 __t58; let __u3260 ← tsU32 __t59; let ch : Nat := __u3260
-        let __t61 ← tsAdd h S1; let __t62 ← tsAdd __t61 ch; let __el63 ← tsArrGet K256 t
-        let __t64 ← tsAdd __t62 __el63; let __el65 ← tsArrGet (w.map BitVec.toNat) t
-        let __t66 ← tsAdd __t64 __el65; let __u3267 ← tsU32 __t66; let t1 : Nat := __u3267
-        let __r68 ← rotr32 a 2; let __r69 ← rotr32 a 13; let __t70 ← tsBitXor32 __r68 __r69
-        let __r71 ← rotr32 a 22; let __t72 ← tsBitXor32 __t70 __r71; let __u3273 ← tsU32 __t72; let S0 : Nat := __u3273
-        let __t74 ← tsBitAnd32 a b; let __t75 ← tsBitAnd32 a c; let __t76 ← tsBitXor32 __t74 __t75
-        let __t77 ← tsBitAnd32 b c; let __t78 ← tsBitXor32 __t76 __t77; let __u3279 ← tsU32 __t78; let maj : Nat := __u3279
-        let __t80 ← tsAdd S0 maj; let __u3281 ← tsU32 __t80; let t2 : Nat := __u3281
-        let h := g; let g := f; let f := e; let __t82 ← tsAdd d t1; let __u3283 ← tsU32 __t82; let e := __u3283
-        let d := c; let c := b; let b := a; let __t84 ← tsAdd t1 t2; let __u3285 ← tsU32 __t84; let a := __u3285
-        pure (h, g, f, e, d, c, b, a))
-      = .ok (toTuple ((List.range 64).foldl (SHA256.round w) initR)) := by
-    let pureStep : (Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat) → Nat → (Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat) :=
-      fun (h, g, f, e, d, c, b, a) t =>
-        toTuple (SHA256.round w (BitVec.ofNat 32 a, BitVec.ofNat 32 b, BitVec.ofNat 32 c, BitVec.ofNat 32 d,
-          BitVec.ofNat 32 e, BitVec.ofNat 32 f, BitVec.ofNat 32 g, BitVec.ofNat 32 h) t)
-    have hfold_eq : ∀ k, (List.range k).foldl pureStep (toTuple initR) =
-        toTuple ((List.range k).foldl (SHA256.round w) initR) := by
-      intro k; induction k with
-      | zero => rfl
-      | succ k ih =>
-        rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-            List.foldl_append, List.foldl_cons, List.foldl_nil, ih]
-        generalize (List.range k).foldl (SHA256.round w) initR = prev
-        rcases prev with ⟨a, b, c, d, e, f, g, h⟩; simp [pureStep, toTuple]
-    rw [← hfold_eq 64]
-    have h := tsForRange_eq_foldl (count := 64) (init := toTuple initR) (pureStep := pureStep)
-      (step := fun (h, g, f, e, d, c, b, a) t => do
-        let __r49 ← rotr32 e 6; let __r50 ← rotr32 e 11; let __t51 ← tsBitXor32 __r49 __r50
-        let __r52 ← rotr32 e 25; let __t53 ← tsBitXor32 __t51 __r52; let __u3254 ← tsU32 __t53; let S1 : Nat := __u3254
-        let __t55 ← tsBitAnd32 e f; let __not56 ← tsU32BitNot e; let __u3257 ← tsU32 __not56
-        let __t58 ← tsBitAnd32 __u3257 g; let __t59 ← tsBitXor32 __t55 __t58; let __u3260 ← tsU32 __t59; let ch : Nat := __u3260
-        let __t61 ← tsAdd h S1; let __t62 ← tsAdd __t61 ch; let __el63 ← tsArrGet K256 t
-        let __t64 ← tsAdd __t62 __el63; let __el65 ← tsArrGet (w.map BitVec.toNat) t
-        let __t66 ← tsAdd __t64 __el65; let __u3267 ← tsU32 __t66; let t1 : Nat := __u3267
-        let __r68 ← rotr32 a 2; let __r69 ← rotr32 a 13; let __t70 ← tsBitXor32 __r68 __r69
-        let __r71 ← rotr32 a 22; let __t72 ← tsBitXor32 __t70 __r71; let __u3273 ← tsU32 __t72; let S0 : Nat := __u3273
-        let __t74 ← tsBitAnd32 a b; let __t75 ← tsBitAnd32 a c; let __t76 ← tsBitXor32 __t74 __t75
-        let __t77 ← tsBitAnd32 b c; let __t78 ← tsBitXor32 __t76 __t77; let __u3279 ← tsU32 __t78; let maj : Nat := __u3279
-        let __t80 ← tsAdd S0 maj; let __u3281 ← tsU32 __t80; let t2 : Nat := __u3281
-        let h := g; let g := f; let f := e; let __t82 ← tsAdd d t1; let __u3283 ← tsU32 __t82; let e := __u3283
-        let d := c; let c := b; let b := a; let __t84 ← tsAdd t1 t2; let __u3285 ← tsU32 __t84; let a := __u3285
-        pure (h, g, f, e, d, c, b, a))
-      (by unfold MAX_SAFE_INT; omega)
+  have hw_len : w.length = 64 := by
+    show (Nat.repeat SHA256.scheduleStep 48 (SHA256.blockWords block)).length = 64
+    rw [nat_repeat_eq_foldl]; exact schedule256_prefix_len _ (by simp [SHA256.blockWords]) 48
+  rw [tsArrGet_w32Hi st 0 (by omega), bind_ok, tsArrGet_w32Lo st 0 (by omega), bind_ok,
+      tsArrGet_w32Hi st 1 (by omega), bind_ok, tsArrGet_w32Lo st 1 (by omega), bind_ok,
+      tsArrGet_w32Hi st 2 (by omega), bind_ok, tsArrGet_w32Lo st 2 (by omega), bind_ok,
+      tsArrGet_w32Hi st 3 (by omega), bind_ok, tsArrGet_w32Lo st 3 (by omega), bind_ok,
+      tsArrGet_w32Hi st 4 (by omega), bind_ok, tsArrGet_w32Lo st 4 (by omega), bind_ok,
+      tsArrGet_w32Hi st 5 (by omega), bind_ok, tsArrGet_w32Lo st 5 (by omega), bind_ok,
+      tsArrGet_w32Hi st 6 (by omega), bind_ok, tsArrGet_w32Lo st 6 (by omega), bind_ok,
+      tsArrGet_w32Hi st 7 (by omega), bind_ok, tsArrGet_w32Lo st 7 (by omega), bind_ok]
+  dsimp only
+  let encSt : SHA256.State → Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat :=
+    fun (a, b, c, d, e, f, g, h) =>
+      (w32Hi h, w32Lo h, w32Hi g, w32Lo g, w32Hi f, w32Lo f, w32Lo e, w32Hi e,
+       w32Hi d, w32Lo d, w32Hi c, w32Lo c, w32Hi b, w32Lo b, w32Lo a, w32Hi a)
+  let initS : SHA256.State := (st[0]!, st[1]!, st[2]!, st[3]!, st[4]!, st[5]!, st[6]!, st[7]!)
+  have hrounds : ∀ k ≤ 64,
+      tsForRange k (encSt initS) (fun (hh, hl, gh, gl, fh, fl, el, eh, dh, dl, ch, cl, bh, bl, al, ah) t => do
+        let __t106 ← tsUshr32 eh 6; let __t107 ← tsBitAnd32 el 63; let __t108 ← tsShl32 __t107 10
+        let __t109 ← tsBitOr32 __t106 __t108
+        let __t110 ← tsUshr32 eh 11; let __t111 ← tsBitAnd32 el 2047; let __t112 ← tsShl32 __t111 5
+        let __t113 ← tsBitOr32 __t110 __t112; let __t114 ← tsBitXor32 __t109 __t113
+        let __t115 ← tsUshr32 el 9; let __t116 ← tsBitAnd32 eh 511; let __t117 ← tsShl32 __t116 7
+        let __t118 ← tsBitOr32 __t115 __t117; let __t119 ← tsBitXor32 __t114 __t118; let S1h := __t119
+        let __t120 ← tsUshr32 el 6; let __t121 ← tsBitAnd32 eh 63; let __t122 ← tsShl32 __t121 10
+        let __t123 ← tsBitOr32 __t120 __t122
+        let __t124 ← tsUshr32 el 11; let __t125 ← tsBitAnd32 eh 2047; let __t126 ← tsShl32 __t125 5
+        let __t127 ← tsBitOr32 __t124 __t126; let __t128 ← tsBitXor32 __t123 __t127
+        let __t129 ← tsUshr32 eh 9; let __t130 ← tsBitAnd32 el 511; let __t131 ← tsShl32 __t130 7
+        let __t132 ← tsBitOr32 __t129 __t131; let __t133 ← tsBitXor32 __t128 __t132; let S1l := __t133
+        let __t134 ← tsBitAnd32 eh fh; let __t135 ← tsBitXor32 eh 65535; let __t136 ← tsBitAnd32 __t135 gh
+        let __t137 ← tsBitXor32 __t134 __t136; let chh := __t137
+        let __t138 ← tsBitAnd32 el fl; let __t139 ← tsBitXor32 el 65535; let __t140 ← tsBitAnd32 __t139 gl
+        let __t141 ← tsBitXor32 __t138 __t140; let chl := __t141
+        let __t142 ← tsAdd hl S1l; let __t143 ← tsAdd __t142 chl
+        let __el144 ← tsArrGet K256_LO t; let __t145 ← tsAdd __t143 __el144
+        let __el146 ← tsArrGet (w.map w32Lo) t; let __t147 ← tsAdd __t145 __el146; let t1LoSum := __t147
+        let __t148 ← tsBitAnd32 t1LoSum 65535; let t1l := __t148
+        let __t149 ← tsAdd hh S1h; let __t150 ← tsAdd __t149 chh
+        let __el151 ← tsArrGet K256_HI t; let __t152 ← tsAdd __t150 __el151
+        let __el153 ← tsArrGet (w.map w32Hi) t; let __t154 ← tsAdd __t152 __el153
+        let __t155 ← tsUshr32 t1LoSum 16; let __t156 ← tsAdd __t154 __t155
+        let __t157 ← tsBitAnd32 __t156 65535; let t1h := __t157
+        let __t158 ← tsUshr32 ah 2; let __t159 ← tsBitAnd32 al 3; let __t160 ← tsShl32 __t159 14
+        let __t161 ← tsBitOr32 __t158 __t160
+        let __t162 ← tsUshr32 ah 13; let __t163 ← tsBitAnd32 al 8191; let __t164 ← tsShl32 __t163 3
+        let __t165 ← tsBitOr32 __t162 __t164; let __t166 ← tsBitXor32 __t161 __t165
+        let __t167 ← tsUshr32 al 6; let __t168 ← tsBitAnd32 ah 63; let __t169 ← tsShl32 __t168 10
+        let __t170 ← tsBitOr32 __t167 __t169; let __t171 ← tsBitXor32 __t166 __t170; let S0h := __t171
+        let __t172 ← tsUshr32 al 2; let __t173 ← tsBitAnd32 ah 3; let __t174 ← tsShl32 __t173 14
+        let __t175 ← tsBitOr32 __t172 __t174
+        let __t176 ← tsUshr32 al 13; let __t177 ← tsBitAnd32 ah 8191; let __t178 ← tsShl32 __t177 3
+        let __t179 ← tsBitOr32 __t176 __t178; let __t180 ← tsBitXor32 __t175 __t179
+        let __t181 ← tsUshr32 ah 6; let __t182 ← tsBitAnd32 al 63; let __t183 ← tsShl32 __t182 10
+        let __t184 ← tsBitOr32 __t181 __t183; let __t185 ← tsBitXor32 __t180 __t184; let S0l := __t185
+        let __t186 ← tsBitAnd32 ah bh; let __t187 ← tsBitAnd32 ah ch; let __t188 ← tsBitXor32 __t186 __t187
+        let __t189 ← tsBitAnd32 bh ch; let __t190 ← tsBitXor32 __t188 __t189; let majh := __t190
+        let __t191 ← tsBitAnd32 al bl; let __t192 ← tsBitAnd32 al cl; let __t193 ← tsBitXor32 __t191 __t192
+        let __t194 ← tsBitAnd32 bl cl; let __t195 ← tsBitXor32 __t193 __t194; let majl := __t195
+        let __t196 ← tsAdd S0l majl; let t2LoSum := __t196
+        let __t197 ← tsBitAnd32 t2LoSum 65535; let t2l := __t197
+        let __t198 ← tsAdd S0h majh; let __t199 ← tsUshr32 t2LoSum 16
+        let __t200 ← tsAdd __t198 __t199; let __t201 ← tsBitAnd32 __t200 65535; let t2h := __t201
+        let __t202 ← tsAdd dl t1l; let newELoSum := __t202
+        let __t203 ← tsAdd t1l t2l; let newALoSum := __t203
+        let hh := gh; let hl := gl; let gh := fh; let gl := fl; let fh := eh; let fl := el
+        let __t204 ← tsBitAnd32 newELoSum 65535; let el := __t204
+        let __t205 ← tsAdd dh t1h; let __t206 ← tsUshr32 newELoSum 16
+        let __t207 ← tsAdd __t205 __t206; let __t208 ← tsBitAnd32 __t207 65535; let eh := __t208
+        let dh := ch; let dl := cl; let ch := bh; let cl := bl; let bh := ah; let bl := al
+        let __t209 ← tsBitAnd32 newALoSum 65535; let al := __t209
+        let __t210 ← tsAdd t1h t2h; let __t211 ← tsUshr32 newALoSum 16
+        let __t212 ← tsAdd __t210 __t211; let __t213 ← tsBitAnd32 __t212 65535; let ah := __t213
+        pure (hh, hl, gh, gl, fh, fl, el, eh, dh, dl, ch, cl, bh, bl, al, ah)) =
+      .ok (encSt ((List.range k).foldl (SHA256.round w) initS)) := by
+    intro k hk; induction k with
+    | zero => simp [tsForRange, tsForRangeGo]
+    | succ k ih =>
+      rw [tsForRange_succ _ _ k (by unfold MAX_SAFE_INT; omega), ih (by omega), bind_ok,
+          List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      rcases (List.range k).foldl (SHA256.round w) initS with ⟨a, b, c, d, e, f, g, h⟩
+      dsimp only [encSt, SHA256.round]
+      have haH := w32Hi_lt a; have haL := w32Lo_lt a; have hbH := w32Hi_lt b; have hbL := w32Lo_lt b
+      have hcH := w32Hi_lt c; have hcL := w32Lo_lt c; have hdH := w32Hi_lt d; have hdL := w32Lo_lt d
+      have heH := w32Hi_lt e; have heL := w32Lo_lt e; have hfH := w32Hi_lt f; have hfL := w32Lo_lt f
+      have hgH := w32Hi_lt g; have hgL := w32Lo_lt g; have hhH := w32Hi_lt h; have hhL := w32Lo_lt h
+      rw [tsUshr32_ok (lt16_u32 heH) (by omega), bind_ok, tsBitAnd_mask_ok _ 6 heL (by omega), bind_ok, tsShl_mask_ok _ 6 10 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heH)) (lt16_i32 (nat_masked_shl_lt16 (k := 10) (by omega))), bind_ok,
+          tsUshr32_ok (lt16_u32 heH) (by omega), bind_ok, tsBitAnd_mask_ok _ 11 heL (by omega), bind_ok, tsShl_mask_ok _ 11 5 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heH)) (lt16_i32 (nat_masked_shl_lt16 (k := 5) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heH) (nat_masked_shl_lt16 (k := 10) (by omega))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heH) (nat_masked_shl_lt16 (k := 5) (by omega)))), bind_ok,
+          tsUshr32_ok (lt16_u32 heL) (by omega), bind_ok, tsBitAnd_mask_ok _ 9 heH (by omega), bind_ok, tsShl_mask_ok _ 9 7 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heL)) (lt16_i32 (nat_masked_shl_lt16 (k := 7) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 heH) (nat_masked_shl_lt16 (k := 10) (by omega)))
+                                                (nat_or_lt16 (nat_shr_lt16 heH) (nat_masked_shl_lt16 (k := 5) (by omega)))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heL) (nat_masked_shl_lt16 (k := 7) (by omega)))), bind_ok]
+      rw [show ((w32Hi e >>> 6) ||| ((w32Lo e &&& (2 ^ 6 - 1)) <<< 10)) ^^^
+               ((w32Hi e >>> 11) ||| ((w32Lo e &&& (2 ^ 11 - 1)) <<< 5)) ^^^
+               ((w32Lo e >>> 9) ||| ((w32Hi e &&& (2 ^ 9 - 1)) <<< 7)) = w32Hi (SHA256.bsig1 e) from sha256_S1_hi e]
+      rw [tsUshr32_ok (lt16_u32 heL) (by omega), bind_ok, tsBitAnd_mask_ok _ 6 heH (by omega), bind_ok, tsShl_mask_ok _ 6 10 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heL)) (lt16_i32 (nat_masked_shl_lt16 (k := 10) (by omega))), bind_ok,
+          tsUshr32_ok (lt16_u32 heL) (by omega), bind_ok, tsBitAnd_mask_ok _ 11 heH (by omega), bind_ok, tsShl_mask_ok _ 11 5 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heL)) (lt16_i32 (nat_masked_shl_lt16 (k := 5) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heL) (nat_masked_shl_lt16 (k := 10) (by omega))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heL) (nat_masked_shl_lt16 (k := 5) (by omega)))), bind_ok,
+          tsUshr32_ok (lt16_u32 heH) (by omega), bind_ok, tsBitAnd_mask_ok _ 9 heL (by omega), bind_ok, tsShl_mask_ok _ 9 7 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 heH)) (lt16_i32 (nat_masked_shl_lt16 (k := 7) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 heL) (nat_masked_shl_lt16 (k := 10) (by omega)))
+                                                (nat_or_lt16 (nat_shr_lt16 heL) (nat_masked_shl_lt16 (k := 5) (by omega)))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 heH) (nat_masked_shl_lt16 (k := 7) (by omega)))), bind_ok]
+      rw [show ((w32Lo e >>> 6) ||| ((w32Hi e &&& (2 ^ 6 - 1)) <<< 10)) ^^^
+               ((w32Lo e >>> 11) ||| ((w32Hi e &&& (2 ^ 11 - 1)) <<< 5)) ^^^
+               ((w32Hi e >>> 9) ||| ((w32Lo e &&& (2 ^ 9 - 1)) <<< 7)) = w32Lo (SHA256.bsig1 e) from sha256_S1_lo e]
+      rw [tsBitAnd32_ok (lt16_u32 heH) (lt16_u32 hfH), bind_ok,
+          tsBitXor32_ok (lt16_u32 heH) (by unfold U32_LIMIT; omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 (nat_xor_ffff_lt heH)) (lt16_u32 hgH), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_and_lt16 heH)) (lt16_u32 (nat_and_lt16 (nat_xor_ffff_lt heH))), bind_ok,
+          w32_ch_hi e f g]
+      rw [tsBitAnd32_ok (lt16_u32 heL) (lt16_u32 hfL), bind_ok,
+          tsBitXor32_ok (lt16_u32 heL) (by unfold U32_LIMIT; omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 (nat_xor_ffff_lt heL)) (lt16_u32 hgL), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_and_lt16 heL)) (lt16_u32 (nat_and_lt16 (nat_xor_ffff_lt heL))), bind_ok,
+          w32_ch_lo e f g]
+      have hS1H := w32Hi_lt (SHA256.bsig1 e); have hS1L := w32Lo_lt (SHA256.bsig1 e)
+      have hchH := w32Hi_lt (SHA256.ch e f g); have hchL := w32Lo_lt (SHA256.ch e f g)
+      have hKH := w32Hi_lt SHA256.K[k]!; have hKL := w32Lo_lt SHA256.K[k]!
+      have hWH := w32Hi_lt w[k]!; have hWL := w32Lo_lt w[k]!
+      rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          K256_LO_eq, tsArrGet_w32Lo SHA256.K k (by show k < 64; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsArrGet_w32Lo w k (by omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          K256_HI_eq, tsArrGet_w32Hi SHA256.K k (by show k < 64; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok, tsArrGet_w32Hi w k (by omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+          tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          w32_add5_lo, w32_add5_hi]
+      let t1 := h + SHA256.bsig1 e + SHA256.ch e f g + SHA256.K[k]! + w[k]!
+      rw [tsUshr32_ok (lt16_u32 haH) (by omega), bind_ok, tsBitAnd_mask_ok _ 2 haL (by omega), bind_ok, tsShl_mask_ok _ 2 14 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haH)) (lt16_i32 (nat_masked_shl_lt16 (k := 14) (by omega))), bind_ok,
+          tsUshr32_ok (lt16_u32 haH) (by omega), bind_ok, tsBitAnd_mask_ok _ 13 haL (by omega), bind_ok, tsShl_mask_ok _ 13 3 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haH)) (lt16_i32 (nat_masked_shl_lt16 (k := 3) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haH) (nat_masked_shl_lt16 (k := 14) (by omega))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haH) (nat_masked_shl_lt16 (k := 3) (by omega)))), bind_ok,
+          tsUshr32_ok (lt16_u32 haL) (by omega), bind_ok, tsBitAnd_mask_ok _ 6 haH (by omega), bind_ok, tsShl_mask_ok _ 6 10 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haL)) (lt16_i32 (nat_masked_shl_lt16 (k := 10) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 haH) (nat_masked_shl_lt16 (k := 14) (by omega)))
+                                                (nat_or_lt16 (nat_shr_lt16 haH) (nat_masked_shl_lt16 (k := 3) (by omega)))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haL) (nat_masked_shl_lt16 (k := 10) (by omega)))), bind_ok]
+      rw [show ((w32Hi a >>> 2) ||| ((w32Lo a &&& (2 ^ 2 - 1)) <<< 14)) ^^^
+               ((w32Hi a >>> 13) ||| ((w32Lo a &&& (2 ^ 13 - 1)) <<< 3)) ^^^
+               ((w32Lo a >>> 6) ||| ((w32Hi a &&& (2 ^ 6 - 1)) <<< 10)) = w32Hi (SHA256.bsig0 a) from sha256_S0_hi a]
+      rw [tsUshr32_ok (lt16_u32 haL) (by omega), bind_ok, tsBitAnd_mask_ok _ 2 haH (by omega), bind_ok, tsShl_mask_ok _ 2 14 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haL)) (lt16_i32 (nat_masked_shl_lt16 (k := 14) (by omega))), bind_ok,
+          tsUshr32_ok (lt16_u32 haL) (by omega), bind_ok, tsBitAnd_mask_ok _ 13 haH (by omega), bind_ok, tsShl_mask_ok _ 13 3 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haL)) (lt16_i32 (nat_masked_shl_lt16 (k := 3) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haL) (nat_masked_shl_lt16 (k := 14) (by omega))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haL) (nat_masked_shl_lt16 (k := 3) (by omega)))), bind_ok,
+          tsUshr32_ok (lt16_u32 haH) (by omega), bind_ok, tsBitAnd_mask_ok _ 6 haL (by omega), bind_ok, tsShl_mask_ok _ 6 10 (by omega), bind_ok,
+          tsBitOr32_ok (lt16_i32 (nat_shr_lt16 haH)) (lt16_i32 (nat_masked_shl_lt16 (k := 10) (by omega))), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_or_lt16 (nat_shr_lt16 haL) (nat_masked_shl_lt16 (k := 14) (by omega)))
+                                                (nat_or_lt16 (nat_shr_lt16 haL) (nat_masked_shl_lt16 (k := 3) (by omega)))))
+                        (lt16_u32 (nat_or_lt16 (nat_shr_lt16 haH) (nat_masked_shl_lt16 (k := 10) (by omega)))), bind_ok]
+      rw [show ((w32Lo a >>> 2) ||| ((w32Hi a &&& (2 ^ 2 - 1)) <<< 14)) ^^^
+               ((w32Lo a >>> 13) ||| ((w32Hi a &&& (2 ^ 13 - 1)) <<< 3)) ^^^
+               ((w32Hi a >>> 6) ||| ((w32Lo a &&& (2 ^ 6 - 1)) <<< 10)) = w32Lo (SHA256.bsig0 a) from sha256_S0_lo a]
+      rw [tsBitAnd32_ok (lt16_u32 haH) (lt16_u32 hbH), bind_ok,
+          tsBitAnd32_ok (lt16_u32 haH) (lt16_u32 hcH), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_and_lt16 haH)) (lt16_u32 (nat_and_lt16 haH)), bind_ok,
+          tsBitAnd32_ok (lt16_u32 hbH) (lt16_u32 hcH), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_and_lt16 haH) (nat_and_lt16 haH))) (lt16_u32 (nat_and_lt16 hbH)), bind_ok,
+          w32_maj_hi a b c]
+      rw [tsBitAnd32_ok (lt16_u32 haL) (lt16_u32 hbL), bind_ok,
+          tsBitAnd32_ok (lt16_u32 haL) (lt16_u32 hcL), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_and_lt16 haL)) (lt16_u32 (nat_and_lt16 haL)), bind_ok,
+          tsBitAnd32_ok (lt16_u32 hbL) (lt16_u32 hcL), bind_ok,
+          tsBitXor32_ok (lt16_u32 (nat_xor_lt16 (nat_and_lt16 haL) (nat_and_lt16 haL))) (lt16_u32 (nat_and_lt16 hbL)), bind_ok,
+          w32_maj_lo a b c]
+      have hS0H := w32Hi_lt (SHA256.bsig0 a); have hS0L := w32Lo_lt (SHA256.bsig0 a)
+      have hmajH := w32Hi_lt (SHA256.maj a b c); have hmajL := w32Lo_lt (SHA256.maj a b c)
+      have ht1H : w32Hi (h + SHA256.bsig1 e + SHA256.ch e f g + SHA256.K[k]! + w[k]!) < 65536 := w32Hi_lt _
+      have ht1L : w32Lo (h + SHA256.bsig1 e + SHA256.ch e f g + SHA256.K[k]! + w[k]!) < 65536 := w32Lo_lt _
+      rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+          tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          w32_add2_lo, w32_add2_hi]
+      let t2 := SHA256.bsig0 a + SHA256.maj a b c
+      have ht2H : w32Hi (SHA256.bsig0 a + SHA256.maj a b c) < 65536 := w32Hi_lt _
+      have ht2L : w32Lo (SHA256.bsig0 a + SHA256.maj a b c) < 65536 := w32Lo_lt _
+      rw [tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+          tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+          tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+          tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+          tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+          w32_add2_lo d t1, w32_add2_hi d t1, w32_add2_lo t1 t2, w32_add2_hi t1 t2]; rfl
+  rw [hrounds 64 (Nat.le_refl 64), bind_ok]
+  rcases (List.range 64).foldl (SHA256.round w) initS with ⟨a, b, c, d, e, f, g, h⟩
+  dsimp only [encSt]
+  let addW : List SHA256.Word := [a, b, c, d, e, f, g, h]
+  have haddH : [w32Hi a, w32Hi b, w32Hi c, w32Hi d, w32Hi e, w32Hi f, w32Hi g, w32Hi h] = addW.map w32Hi := rfl
+  have haddL : [w32Lo a, w32Lo b, w32Lo c, w32Lo d, w32Lo e, w32Lo f, w32Lo g, w32Lo h] = addW.map w32Lo := rfl
+  rw [haddH, haddL]
+  have hfin : tsForRange 8 (([] : List Nat), ([] : List Nat)) (fun (outLo, outHi) i => do
+      let __el214 ← tsArrGet (st.map w32Lo) i; let __el215 ← tsArrGet (addW.map w32Lo) i
+      let __t216 ← tsAdd __el214 __el215; let s := __t216
+      let __t217 ← tsBitAnd32 s 65535; let outLo := outLo ++ [__t217]
+      let __el218 ← tsArrGet (st.map w32Hi) i; let __el219 ← tsArrGet (addW.map w32Hi) i
+      let __t220 ← tsAdd __el218 __el219; let __t221 ← tsUshr32 s 16
+      let __t222 ← tsAdd __t220 __t221; let __t223 ← tsBitAnd32 __t222 65535
+      let outHi := outHi ++ [__t223]; pure (outLo, outHi)) =
+      .ok ([st[0]! + a, st[1]! + b, st[2]! + c, st[3]! + d, st[4]! + e, st[5]! + f, st[6]! + g, st[7]! + h].map w32Lo,
+           [st[0]! + a, st[1]! + b, st[2]! + c, st[3]! + d, st[4]! + e, st[5]! + f, st[6]! + g, st[7]! + h].map w32Hi) := by
+    have hstep := tsForRange_eq_foldl
+      (fun (acc : List Nat × List Nat) i => do
+        let __el214 ← tsArrGet (st.map w32Lo) i; let __el215 ← tsArrGet (addW.map w32Lo) i
+        let __t216 ← tsAdd __el214 __el215; let s := __t216
+        let __t217 ← tsBitAnd32 s 65535; let outLo := acc.1 ++ [__t217]
+        let __el218 ← tsArrGet (st.map w32Hi) i; let __el219 ← tsArrGet (addW.map w32Hi) i
+        let __t220 ← tsAdd __el218 __el219; let __t221 ← tsUshr32 s 16
+        let __t222 ← tsAdd __t220 __t221; let __t223 ← tsBitAnd32 __t222 65535
+        let outHi := acc.2 ++ [__t223]; pure (outLo, outHi))
+      (fun (acc : List Nat × List Nat) i =>
+        (acc.1 ++ [w32Lo (st[i]! + addW[i]!)], acc.2 ++ [w32Hi (st[i]! + addW[i]!)]))
+      8 ([], []) (by unfold MAX_SAFE_INT; omega)
       (by
-        intro t s ht hs; rw [hfold_eq t] at hs
-        generalize (List.range t).foldl (SHA256.round w) initR = prev at hs
-        rcases prev with ⟨a, b, c, d, e, f, g, h⟩; subst hs
-        dsimp only [toTuple, pureStep]; simp only [BitVec.ofNat_toNat]
-        exact sha256_round_step_ok w hw_len a b c d e f g h t ht)
-    exact h
-  erw [hrounds]; rw [bind_ok]
-  unfold SHA256.compress
-  generalize hfin : (List.range 64).foldl (SHA256.round w) initR = fin
-  rcases fin with ⟨a, b, c, d, e, f, g, h⟩
-  dsimp only [toTuple]
-  have hfin' : List.foldl (SHA256.round (SHA256.schedule block)) (st[0]!, st[1]!, st[2]!, st[3]!, st[4]!, st[5]!, st[6]!, st[7]!) (List.range 64) = (a, b, c, d, e, f, g, h) := hfin
-  rw [hfin']
-  have addU : ∀ (x y : SHA256.Word), tsAdd x.toNat y.toNat = .ok (x.toNat + y.toNat) ∧
-      tsU32 (x.toNat + y.toNat) = .ok (x + y).toNat := by
-    intro x y; have := x.isLt; have := y.isLt
-    exact ⟨tsAdd_ok (by unfold MAX_SAFE_INT; omega), by rw [tsU32_ok (by unfold MAX_SAFE_INT; omega), u32_bv_add]⟩
-  simp only [(addU _ _).1, (addU _ _).2, bind_ok, pure_eq_ok, List.map_cons, List.map_nil]
+        intro i acc hi _
+        have h1 := w32Lo_lt st[i]!; have h2 := w32Lo_lt addW[i]!
+        have h3 := w32Hi_lt st[i]!; have h4 := w32Hi_lt addW[i]!
+        rw [tsArrGet_w32Lo st i (by omega), bind_ok, tsArrGet_w32Lo addW i (by simp [addW]; omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok]; dsimp only; rw [
+            tsBitAnd32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+            tsArrGet_w32Hi st i (by omega), bind_ok, tsArrGet_w32Hi addW i (by simp [addW]; omega), bind_ok,
+            tsAdd_ok (by unfold MAX_SAFE_INT; omega), bind_ok,
+            tsUshr32_ok (by unfold U32_LIMIT; omega) (by omega), bind_ok,
+            tsAdd_ok (by rw [nat_ushr16_eq]; unfold MAX_SAFE_INT; omega), bind_ok,
+            tsBitAnd32_ok (by rw [nat_ushr16_eq]; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
+            w32_add2_lo, w32_add2_hi]; rfl)
+    rw [hstep]; simp [addW, List.range_succ]
+  rw [hfin, bind_ok, pure_eq_ok]
 
 private theorem sha256_pad_len_mod (msg : Spec.Bytes) :
     (SHA256.pad msg).length % 64 = 0 ∧ (SHA256.pad msg).length ≤ msg.length + 72 := by
-  unfold SHA256.pad
-  simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate, Spec.toByte, List.length_map, List.length_range]
+  unfold SHA256.pad Spec.toByte
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_range]
+  have hm : msg.length % 64 < 64 := Nat.mod_lt _ (by decide)
   omega
 
 private theorem sha256_compress_len (st : List SHA256.Word) (b : Spec.Bytes) : (SHA256.compress st b).length = 8 := by
-  simp only [SHA256.compress]; generalize List.foldl (SHA256.round _) _ _ = r; rcases r with ⟨a, b, c, d, e, f, g, h⟩; rfl
-
-theorem word32_to_bytes (v : BitVec 32) :
-    [BitVec.ofNat 8 ((v.toNat >>> 24) &&& 255), BitVec.ofNat 8 ((v.toNat >>> 16) &&& 255),
-     BitVec.ofNat 8 ((v.toNat >>> 8) &&& 255), BitVec.ofNat 8 (v.toNat &&& 255)] = Spec.toByte v.toNat 4 := by
-  simp only [Spec.toByte, List.range_succ, List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.cons_append]
-  have h : ∀ k, BitVec.ofNat 8 ((v.toNat >>> k) &&& 255) = BitVec.ofNat 8 (v.toNat >>> k) := by
-    intro k; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]
-    rw [Nat.and_two_pow_sub_one_eq_mod _ 8, Nat.mod_mod]
-  have h0 : BitVec.ofNat 8 (v.toNat &&& 255) = BitVec.ofNat 8 (v.toNat >>> 0) := by simpa using h 0
-  rw [h 24, h 16, h 8, h0]
+  unfold SHA256.compress; simp
 
 theorem sha256Core_correct (msg : Spec.Bytes) (hmsg : msg.length ≤ 2 ^ 49) :
     sha256Core msg = .ok (Spec.sha256 msg) := by
-  unfold sha256Core SHA256.sha256
-  rw [sha256Pad_correct msg hmsg, bind_ok]; dsimp only
+  unfold sha256Core Spec.sha256
+  rw [sha256Pad_correct msg hmsg, bind_ok]
+  dsimp only
   generalize hp_eq : SHA256.pad msg = p
-  have ⟨hp_mod, hp_le⟩ := hp_eq ▸ sha256_pad_len_mod msg
+  have ⟨hp_mod, hp_le⟩ : p.length % 64 = 0 ∧ p.length ≤ msg.length + 72 := by rw [← hp_eq]; exact sha256_pad_len_mod msg
   have hp_safe : p.length ≤ MAX_SAFE_INT := by unfold MAX_SAFE_INT; omega
-  rw [tsBytesLen_ok hp_safe, bind_ok, tsDivFloor_ok hp_safe (by unfold MAX_SAFE_INT; omega) (by decide), bind_ok]
-  let specFold (k : Nat) := (List.range k).foldl (fun st j => SHA256.compress st (SHA256.blockAt p j)) SHA256.H0
-  have hfold_len : ∀ k, (specFold k).length = 8 := by
+  rw [tsBytesLen_ok hp_safe, bind_ok,
+      tsDivFloor_ok hp_safe (by unfold MAX_SAFE_INT; omega) (by decide), bind_ok]
+  have hblocks : p.length / 64 ≤ MAX_SAFE_INT := by omega
+  have hfold_len : ∀ k, ((List.range k).foldl (fun st i => SHA256.compress st (SHA256.blockAt p i)) SHA256.H0).length = 8 := by
     intro k; induction k with
     | zero => rfl
-    | succ k _ => simp only [specFold, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]; exact sha256_compress_len _ _
-  have hloop : tsForRange (p.length / 64) H256 (fun st k => do
-      let __t3 ← tsMul 64 k; let __t4 ← tsMul 64 k; let __t5 ← tsAdd __t4 64
-      let __r6 ← tsBytesSlice p __t3 __t5; let __r7 ← sha256Compress st __r6; let st := __r7; pure st) =
-      .ok ((specFold (p.length / 64)).map BitVec.toNat) := by
-    rw [H256_eq]
-    have hcomp : (BitVec.ofNat 32 ∘ BitVec.toNat) = id := by funext x; simp
-    have hmap : ∀ k, (List.range k).foldl
-        (fun stNat j => (SHA256.compress (stNat.map (BitVec.ofNat 32)) (SHA256.blockAt p j)).map BitVec.toNat)
-        (SHA256.H0.map BitVec.toNat) = (specFold k).map BitVec.toNat := by
-      intro k; induction k with
-      | zero => rfl
-      | succ k ih =>
-        rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, ih]
-        simp only [specFold, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, List.map_map, hcomp, List.map_id]
-    rw [← hmap (p.length / 64)]
-    apply tsForRange_eq_foldl _ _ (p.length / 64) _ (by unfold MAX_SAFE_INT; omega)
-    intro k s hk hs; rw [hmap k] at hs; subst hs
-    have hmul : tsMul 64 k = .ok (64 * k) := tsMul_ok (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega) (by unfold MAX_SAFE_INT; omega)
-    have hadd : tsAdd (64 * k) 64 = .ok (64 * k + 64) := tsAdd_ok (by unfold MAX_SAFE_INT; omega)
-    have hslice : tsBytesSlice p (64 * k) (64 * k + 64) = .ok (SHA256.blockAt p k) := by
-      unfold tsBytesSlice SHA256.blockAt
-      simp [show 64 * k ≤ 64 * k + 64 ∧ 64 * k + 64 ≤ p.length ∧ 64 * k + 64 ≤ MAX_SAFE_INT by unfold MAX_SAFE_INT; omega]
-    have hbl_len : (SHA256.blockAt p k).length = 64 := by simp [SHA256.blockAt]; omega
-    rw [hmul, bind_ok, bind_ok, hadd, bind_ok, hslice, bind_ok,
-        sha256Compress_correct (specFold k) (SHA256.blockAt p k) (hfold_len k) hbl_len, bind_ok, pure_eq_ok]
-    simp only [List.map_map, hcomp, List.map_id]
-  rw [hloop, bind_ok]
-  let finSt := specFold (p.length / 64)
-  have hfin_len : finSt.length = 8 := hfold_len _
-  rw [tsMapRange_eq_map _ (fun i => Spec.toByte (finSt[i]!).toNat 4) 8 (by unfold MAX_SAFE_INT; omega)]
-  · rw [bind_ok]; simp only [tsBytesConcat]; congr 1
-    have hrange8 : finSt = (List.range 8).map (fun i => finSt[i]!) := by
-      apply List.ext_getElem
-      · simp [hfin_len]
-      · intro i hi1 _; simp only [List.getElem_map, List.getElem_range]; rw [getElem!_pos finSt i hi1]
-    have hfm : ((List.range 8).map fun i => Spec.toByte finSt[i]!.toNat 4).flatten = finSt.flatMap (fun w => Spec.toByte w.toNat 4) := by
-      have h1 : finSt.flatMap (fun w => Spec.toByte w.toNat 4) = ((List.range 8).map (fun i => finSt[i]!)).flatMap (fun w => Spec.toByte w.toNat 4) := congrArg (List.flatMap _) hrange8
-      rw [h1]; simp [List.flatMap, List.map_map]; rfl
-    exact hfm
-  · intro i hi
-    rw [tsArrGet_map_bv32 finSt i (by omega), bind_ok]
-    let v := finSt[i]!
-    have hv := v.isLt
-    have hlt24 : v.toNat >>> 24 < U32_LIMIT := by rw [Nat.shiftRight_eq_div_pow]; unfold U32_LIMIT; omega
-    have hlt16 : v.toNat >>> 16 < U32_LIMIT := by rw [Nat.shiftRight_eq_div_pow]; unfold U32_LIMIT; omega
-    have hlt8  : v.toNat >>> 8 < U32_LIMIT := by rw [Nat.shiftRight_eq_div_pow]; unfold U32_LIMIT; omega
-    rw [tsUshr32_ok (u32_lt v) (by decide), bind_ok, tsBitAnd32_ok hlt24 (by unfold U32_LIMIT; omega), bind_ok,
-        tsUshr32_ok (u32_lt v) (by decide), bind_ok, tsBitAnd32_ok hlt16 (by unfold U32_LIMIT; omega), bind_ok,
-        tsUshr32_ok (u32_lt v) (by decide), bind_ok, tsBitAnd32_ok hlt8 (by unfold U32_LIMIT; omega), bind_ok,
-        tsBitAnd32_ok (u32_lt v) (by unfold U32_LIMIT; omega), bind_ok]
-    have hbyte : ∀ x, x &&& 255 < 256 := fun x => by rw [Nat.and_two_pow_sub_one_eq_mod _ 8]; exact Nat.mod_lt _ (by decide)
-    simp only [tsBytesFromNums, List.all_cons, List.all_nil, Bool.and_true,
-               decide_eq_true (hbyte _), ↓reduceIte, List.map_cons, List.map_nil]
-    exact congrArg Except.ok (word32_to_bytes v)
+    | succ k _ => rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]; exact sha256_compress_len _ _
+  have hloop : ∀ k ≤ p.length / 64,
+      tsForRange k (H256_HI, H256_LO) (fun (stHi, stLo) j => do
+        let __t4 ← tsMul 64 j; let __t5 ← tsMul 64 j; let __t6 ← tsAdd __t5 64
+        let __r7 ← tsBytesSlice p __t4 __t6
+        let __r8 ← sha256Compress stHi stLo __r7
+        let nxt : U64State := __r8
+        pure (nxt.hi, nxt.lo)) =
+      .ok (((List.range k).foldl (fun st i => SHA256.compress st (SHA256.blockAt p i)) SHA256.H0).map w32Hi,
+           ((List.range k).foldl (fun st i => SHA256.compress st (SHA256.blockAt p i)) SHA256.H0).map w32Lo) := by
+    intro k hk; induction k with
+    | zero => simp [tsForRange, tsForRangeGo, H256_HI_eq, H256_LO_eq]
+    | succ k ih =>
+      rw [tsForRange_succ _ _ k (by omega), ih (by omega), bind_ok,
+          List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      dsimp only
+      have hm1 : 64 * k ≤ MAX_SAFE_INT := by omega
+      have hslice_hi : 64 * k + 64 ≤ p.length := by omega
+      rw [tsMul_ok (by unfold MAX_SAFE_INT; omega) (by omega) hm1, bind_ok, bind_ok,
+          tsAdd_ok (by omega), bind_ok]
+      have hsl : tsBytesSlice p (64 * k) (64 * k + 64) = .ok (SHA256.blockAt p k) := by
+        unfold tsBytesSlice SHA256.blockAt
+        simp only [show 64 * k ≤ 64 * k + 64 ∧ 64 * k + 64 ≤ p.length ∧ 64 * k + 64 ≤ MAX_SAFE_INT by omega, and_self, ↓reduceIte,
+          show 64 * k + 64 - 64 * k = 64 by omega]
+      rw [hsl, bind_ok]
+      have hblen : (SHA256.blockAt p k).length = 64 := by unfold SHA256.blockAt; simp; omega
+      rw [sha256Compress_correct _ _ (hfold_len k) hblen, bind_ok]; rfl
+  rw [hloop (p.length / 64) (Nat.le_refl _), bind_ok]
+  let finalSt := (List.range (p.length / 64)).foldl (fun st k => SHA256.compress st (SHA256.blockAt p k)) SHA256.H0
+  have hf_len : finalSt.length = 8 := hfold_len _
+  have hchunks : tsMapRange 8 (fun i => do
+      let __el9 ← tsArrGet (finalSt.map w32Hi) i; let h := __el9
+      let __el10 ← tsArrGet (finalSt.map w32Lo) i; let l := __el10
+      let __t11 ← tsUshr32 h 8; let __t12 ← tsBitAnd32 __t11 255
+      let __t13 ← tsBitAnd32 h 255
+      let __t14 ← tsUshr32 l 8; let __t15 ← tsBitAnd32 __t14 255
+      let __t16 ← tsBitAnd32 l 255
+      tsBytesFromNums [__t12, __t13, __t15, __t16]) =
+      .ok (finalSt.map fun w => Spec.toByte w.toNat 4) := by
+    rw [tsMapRange_eq_map _ (fun i => Spec.toByte (finalSt[i]!).toNat 4) 8 (by unfold MAX_SAFE_INT; omega)]
+    · congr 1
+      apply List.ext_getElem (by simp [hf_len])
+      intro i hi1 hi2
+      simp only [List.getElem_map, List.getElem_range]
+      rw [getElem!_pos finalSt i (by simp at hi1; omega)]
+    · intro i hi
+      have hh := w32Hi_lt finalSt[i]!; have hl := w32Lo_lt finalSt[i]!
+      rw [tsArrGet_w32Hi finalSt i (by omega), bind_ok, tsArrGet_w32Lo finalSt i (by omega), bind_ok]
+      dsimp only
+      rw [tsUshr32_ok (lt16_u32 hh) (by omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 (nat_shr_lt16 hh)) (by unfold U32_LIMIT; omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 hh) (by unfold U32_LIMIT; omega), bind_ok,
+          tsUshr32_ok (lt16_u32 hl) (by omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 (nat_shr_lt16 hl)) (by unfold U32_LIMIT; omega), bind_ok,
+          tsBitAnd32_ok (lt16_u32 hl) (by unfold U32_LIMIT; omega), bind_ok]
+      have hall : ([((w32Hi finalSt[i]!) >>> 8) &&& 255, (w32Hi finalSt[i]!) &&& 255,
+                    ((w32Lo finalSt[i]!) >>> 8) &&& 255, (w32Lo finalSt[i]!) &&& 255]).all (· < 256) = true := by
+        simp [nat_and_ff_eq]; omega
+      simp only [tsBytesFromNums, hall, ↓reduceIte, List.map_cons, List.map_nil]
+      rw [w32_unpack_bytes]
+  rw [hchunks, bind_ok]
+  unfold tsBytesConcat; rfl
 
 theorem padXor_eq (k : Spec.Bytes) (B : Nat) (c : BitVec 8) (hk : k.length ≤ B) :
-    ((List.range B).map fun i => BitVec.ofNat 8 ((if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat)) =
-      (k ++ List.replicate (B - k.length) 0#8).map (· ^^^ c) := by
-  apply List.ext_getElem
-  · simp; omega
-  · intro i hi1 _
-    simp only [List.getElem_map, List.getElem_range]
-    by_cases hlt : i < k.length
-    · simp only [hlt, ite_true]; rw [List.getElem_append_left hlt, getElem!_pos k i hlt]
-      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat, BitVec.toNat_xor]
-      have hxor : (k[i]'hlt).toNat ^^^ c.toNat < 256 := by
-        have := (k[i]'hlt ^^^ c).isLt; simp only [BitVec.toNat_xor] at this; exact this
-      exact Nat.mod_eq_of_lt hxor
-    · simp only [hlt, ite_false]; rw [List.getElem_append_right (by omega), List.getElem_replicate]
-      apply BitVec.eq_of_toNat_eq; simp
+    (List.range B).map (fun i => BitVec.ofNat 8 ((if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat)) =
+    (k ++ List.replicate (B - k.length) 0#8).map (· ^^^ c) := by
+  apply List.ext_getElem (by simp; omega)
+  intro i hi1 hi2
+  simp only [List.getElem_map, List.getElem_range]
+  by_cases hik : i < k.length
+  · simp only [hik, ↓reduceIte, List.getElem_append_left hik, getElem!_pos k i hik]
+    apply BitVec.eq_of_toNat_eq; simp
+  · simp only [hik, ↓reduceIte, List.getElem_append_right (Nat.le_of_not_lt hik), List.getElem_replicate]
+    apply BitVec.eq_of_toNat_eq; simp
+
+private theorem spec_sha256_len (m : Spec.Bytes) : (Spec.sha256 m).length = 32 := by
+  unfold Spec.sha256
+  have hfl : ((List.range ((SHA256.pad m).length / 64)).foldl (fun st i => SHA256.compress st (SHA256.blockAt (SHA256.pad m) i)) SHA256.H0).length = 8 := by
+    cases (SHA256.pad m).length / 64 with
+    | zero => rfl
+    | succ n => rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]; exact sha256_compress_len _ _
+  rw [List.length_flatMap]; simp [Spec.toByte, List.map_const', hfl]
 
 theorem hmacSha256Core_correct (key msg : Spec.Bytes) (hk : key.length ≤ 2 ^ 48) (hm : msg.length ≤ 2 ^ 48) :
     hmacSha256Core key msg = .ok (Spec.hmacSha256 key msg) := by
   unfold hmacSha256Core Spec.hmacSha256
-  rw [tsBytesLen_ok (by unfold MAX_SAFE_INT; omega), bind_ok]
-  have hbody : ∀ (k : Spec.Bytes), k.length ≤ 64 →
+  have hkl : key.length ≤ MAX_SAFE_INT := by unfold MAX_SAFE_INT; omega
+  rw [tsBytesLen_ok hkl, bind_ok]
+  have hbody : ∀ k : Spec.Bytes, k.length ≤ 64 →
       (do
         let ipadNums ← tsMapRange 64 (fun i => do
-          let __len4 ← tsBytesLen k
-          let __ite6 ← if (i < __len4) then (do let __el5 ← tsBytesGet k i; pure __el5) else (pure 0)
-          let b : Nat := __ite6; let __t7 ← tsBitXor32 b 54; pure __t7)
-        let __r8 ← tsBytesFromNums ipadNums; let __r9 ← tsBytesConcat [__r8, msg]
-        let __r10 ← sha256Core __r9; let inner : CoreTS.Bytes := __r10
+          let __len3 ← tsBytesLen k
+          let __ite5 ← if (i < __len3) then (do let __el4 ← tsBytesGet k i; pure __el4) else (pure 0)
+          let b : Nat := __ite5; let __t6 ← tsBitXor32 b 54; pure __t6)
+        let __r7 ← tsBytesFromNums ipadNums; let __r8 ← tsBytesConcat [__r7, msg]
+        let __r9 ← sha256Core __r8; let inner : Spec.Bytes := __r9
         let opadNums ← tsMapRange 64 (fun i => do
-          let __len11 ← tsBytesLen k
-          let __ite13 ← if (i < __len11) then (do let __el12 ← tsBytesGet k i; pure __el12) else (pure 0)
-          let b : Nat := __ite13; let __t14 ← tsBitXor32 b 92; pure __t14)
-        let __r15 ← tsBytesFromNums opadNums; let __r16 ← tsBytesConcat [__r15, inner]
-        let __r17 ← sha256Core __r16; pure __r17) =
-      .ok (let k0 := k ++ List.replicate (64 - k.length) 0#8
-           Spec.sha256 (k0.map (· ^^^ 0x5c#8) ++ Spec.sha256 (k0.map (· ^^^ 0x36#8) ++ msg))) := by
-    intro k hk_le
-    have hmk : ∀ (c : Nat), c < 256 →
+          let __len10 ← tsBytesLen k
+          let __ite12 ← if (i < __len10) then (do let __el11 ← tsBytesGet k i; pure __el11) else (pure 0)
+          let b : Nat := __ite12; let __t13 ← tsBitXor32 b 92; pure __t13)
+        let __r14 ← tsBytesFromNums opadNums; let __r15 ← tsBytesConcat [__r14, inner]
+        let __r16 ← sha256Core __r15; pure __r16) =
+      .ok (Spec.sha256 ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x5c#8) ++
+            Spec.sha256 ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x36#8) ++ msg))) := by
+    intro k hk64
+    have hmap : ∀ c : Nat, c < 256 →
         tsMapRange 64 (fun i => do
           let __len ← tsBytesLen k
           let __ite ← if (i < __len) then (do let __el ← tsBytesGet k i; pure __el) else (pure 0)
           let b : Nat := __ite; let __t ← tsBitXor32 b c; pure __t) =
-        .ok ((List.range 64).map fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c) := by
-      intro c hc; apply tsMapRange_eq_map _ _ 64 (by unfold MAX_SAFE_INT; omega); intro i _
-      rw [tsBytesLen_ok (by unfold MAX_SAFE_INT; omega), bind_ok]; dsimp only
-      by_cases hlt : i < k.length
-      · simp only [hlt, ↓reduceIte, tsBytesGet_ok hlt, bind_ok]; rw [getElem!_pos k i hlt]
-        exact tsBitXor32_ok (by have := (k[i]'hlt).isLt; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega)
-      · simp only [hlt, ↓reduceIte, pure_eq_ok, bind_ok]
+        .ok ((List.range 64).map (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c)) := by
+      intro c hc
+      rw [tsMapRange_eq_map _ (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c) 64 (by unfold MAX_SAFE_INT; omega)]
+      intro i hi
+      rw [tsBytesLen_ok (by unfold MAX_SAFE_INT; omega), bind_ok]
+      by_cases hik : i < k.length
+      · simp only [hik, ↓reduceIte, tsBytesGet_ok hik, bind_ok, getElem!_pos k i hik]
+        exact tsBitXor32_ok (by have := (k[i]'hik).isLt; unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega)
+      · simp only [hik, ↓reduceIte, pure_eq_ok, bind_ok]
         exact tsBitXor32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega)
     have hfrom : ∀ (c : BitVec 8),
-        tsBytesFromNums ((List.range 64).map fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat) =
+        tsBytesFromNums ((List.range 64).map (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat)) =
         .ok ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ c)) := by
       intro c
-      have hall : ((List.range 64).map fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat).all (· < 256) = true := by
+      have hall : ((List.range 64).map (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ c.toNat)).all (· < 256) = true := by
         rw [List.all_eq_true]; intro x hx; rw [List.mem_map] at hx; rcases hx with ⟨i, _, rfl⟩
-        apply decide_eq_true
-        by_cases hlt : i < k.length
-        · simp only [hlt, ite_true]; have := (k[i]! ^^^ c).isLt; simp only [BitVec.toNat_xor] at this; exact this
-        · simp only [hlt, ite_false, Nat.zero_xor]; exact c.isLt
+        have hlt : (if i < k.length then (k[i]!).toNat else 0) < 256 := by split; exact (k[i]!).isLt; omega
+        exact decide_eq_true (Nat.xor_lt_two_pow (n := 8) hlt c.isLt)
       simp only [tsBytesFromNums, hall, ↓reduceIte, List.map_map]
-      exact congrArg Except.ok (padXor_eq k 64 c hk_le)
-    rw [hmk 54 (by decide), bind_ok, show (54 : Nat) = (0x36#8).toNat from rfl, hfrom 0x36#8, bind_ok]
+      congr 1; exact padXor_eq k 64 c hk64
+    have hf54 : tsBytesFromNums ((List.range 64).map (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ 54)) = .ok ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x36#8)) := hfrom 0x36#8
+    have hf92 : tsBytesFromNums ((List.range 64).map (fun i => (if i < k.length then (k[i]!).toNat else 0) ^^^ 92)) = .ok ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x5c#8)) := hfrom 0x5c#8
+    rw [hmap 54 (by decide), bind_ok, hf54, bind_ok]
     simp only [tsBytesConcat, List.flatten, List.append_eq, List.append_nil, bind_ok]
-    rw [sha256Core_correct _ (by simp; omega), bind_ok]
-    rw [hmk 92 (by decide), bind_ok, show (92 : Nat) = (0x5c#8).toNat from rfl, hfrom 0x5c#8, bind_ok]
-    rw [sha256Core_correct _ (by simp [Proofs.Hashes.sha256_length]; omega)]; rfl
-  dsimp only
+    have hlen1 : ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x36#8) ++ msg).length ≤ 2 ^ 49 := by simp; omega
+    rw [sha256Core_correct _ hlen1, bind_ok]
+    rw [hmap 92 (by decide), bind_ok, hf92, bind_ok]
+    have hinner_len := spec_sha256_len ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x36#8) ++ msg)
+    have hlen2 : ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x5c#8) ++ Spec.sha256 ((k ++ List.replicate (64 - k.length) 0#8).map (· ^^^ 0x36#8) ++ msg)).length ≤ 2 ^ 49 := by
+      rw [List.length_append, hinner_len]; simp; omega
+    exact sha256Core_correct _ hlen2
   by_cases hgt : key.length > 64
   · simp only [hgt, ↓reduceIte, sha256Core_correct key (by omega), bind_ok]
-    exact hbody (Spec.sha256 key) (by rw [Proofs.Hashes.sha256_length]; omega)
+    have hkl2 : (Spec.sha256 key).length ≤ 64 := by rw [spec_sha256_len]; omega
+    exact hbody (Spec.sha256 key) hkl2
   · simp only [hgt, ↓reduceIte, pure_eq_ok, bind_ok]
     exact hbody key (by omega)
 
@@ -753,7 +976,7 @@ theorem bytesEqualCore_correct (a b : Spec.Bytes) (ha : a.length ≤ MAX_SAFE_IN
   · simp only [hlen, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, bind_ok]
     have hloop : tsForRange b.length 0 (fun diff i => do
         let __el ← tsBytesGet a i; let __el2 ← tsBytesGet b i
-        let __t ← tsBitXor32 __el __el2; let __t2 ← tsU32BitOr diff __t; let __u32 ← tsU32 __t2; pure __u32) =
+        let __t ← tsBitXor32 __el __el2; let __t2 ← tsBitOr32 diff __t; pure __t2) =
       .ok ((List.range b.length).foldl (fun diff i => diff ||| ((a[i]!).toNat ^^^ (b[i]!).toNat)) 0) := by
       have hlt_fold : ∀ k ≤ b.length,
           (List.range k).foldl (fun diff i => diff ||| ((a[i]!).toNat ^^^ (b[i]!).toNat)) 0 < 256 := by
@@ -762,27 +985,17 @@ theorem bytesEqualCore_correct (a b : Spec.Bytes) (ha : a.length ≤ MAX_SAFE_IN
         | succ k ih =>
           rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
           have hprev := ih (by omega)
-          have hx : (a[k]!).toNat ^^^ (b[k]!).toNat < 256 := by
-            have := (a[k]! ^^^ b[k]!).isLt; simp only [BitVec.toNat_xor] at this; exact this
-          have := (BitVec.ofNat 8 ((List.range k).foldl (fun diff i => diff ||| ((a[i]!).toNat ^^^ (b[i]!).toNat)) 0) |||
-                   BitVec.ofNat 8 ((a[k]!).toNat ^^^ (b[k]!).toNat)).isLt
-          simp only [BitVec.toNat_or, BitVec.toNat_ofNat] at this
-          rw [Nat.mod_eq_of_lt hprev, Nat.mod_eq_of_lt hx] at this; exact this
+          have hx : (a[k]!).toNat ^^^ (b[k]!).toNat < 256 := Nat.xor_lt_two_pow (n := 8) (a[k]!).isLt (b[k]!).isLt
+          exact Nat.or_lt_two_pow (n := 8) hprev hx
       apply tsForRange_eq_foldl _ _ b.length 0 hb
       intro i diff hi hdiff
       have hia : i < a.length := by omega
       have ha_lt := (a[i]'hia).isLt; have hb_lt := (b[i]'hi).isLt
       have hd_lt : diff < 256 := hdiff ▸ hlt_fold i (by omega)
-      have hxor_lt : (a[i]'hia).toNat ^^^ (b[i]'hi).toNat < 256 := by
-        have := (a[i]'hia ^^^ b[i]'hi).isLt; simp only [BitVec.toNat_xor] at this; exact this
-      have hor_lt : diff ||| ((a[i]'hia).toNat ^^^ (b[i]'hi).toNat) < 256 := by
-        have := (BitVec.ofNat 8 diff ||| BitVec.ofNat 8 ((a[i]'hia).toNat ^^^ (b[i]'hi).toNat)).isLt
-        simp only [BitVec.toNat_or, BitVec.toNat_ofNat] at this
-        rw [Nat.mod_eq_of_lt hd_lt, Nat.mod_eq_of_lt hxor_lt] at this; exact this
+      have hxor_lt : (a[i]'hia).toNat ^^^ (b[i]'hi).toNat < 256 := Nat.xor_lt_two_pow (n := 8) ha_lt hb_lt
       rw [tsBytesGet_ok hia, bind_ok, tsBytesGet_ok hi, bind_ok,
           tsBitXor32_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
-          tsU32BitOr_ok (by unfold U32_LIMIT; omega) (by unfold U32_LIMIT; omega), bind_ok,
-          tsU32_ok (by unfold MAX_SAFE_INT; omega), Nat.mod_eq_of_lt (by unfold U32_LIMIT; omega),
+          tsBitOr32_ok (by unfold I32_POS_LIMIT; omega) (by unfold I32_POS_LIMIT; omega),
           getElem!_pos a i hia, getElem!_pos b i hi]
     simp only [bind_pure] at hloop ⊢; rw [hloop, bind_ok, pure_eq_ok]; congr 1
     have hzero_iff : ∀ k ≤ b.length,
@@ -828,3 +1041,4 @@ theorem bytesEqualCore_correct (a b : Spec.Bytes) (ha : a.length ≤ MAX_SAFE_IN
     simp [hlen, hne, pure_eq_ok]
 
 end Proofs.PrimSha256
+

@@ -6,7 +6,7 @@ import Proofs.Wots
 import Proofs.Xmss
 import Proofs.Fors
 import Proofs.SpecRoundTrip
-import Proofs.U64Pair
+import Proofs.Limb16
 import Proofs.PrimSha256
 import Proofs.PrimSha512
 import Proofs.PrimShake256
@@ -16,5 +16,8 @@ import Proofs.SlhDsa
 import CoreJS.BridgePrimitives
 import CoreJS.BridgeCore
 import Proofs.DistVerified
+import CoreJS.SmiCT
+import CoreJS.SmiCTProofs
+import CoreJS.SmiCTPrimitives
 import Proofs.AxiomAudit
 

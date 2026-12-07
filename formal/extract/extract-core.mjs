@@ -74,6 +74,7 @@ const ADRS_FIELDS = {
 
 const KEYPAIR_FIELDS = { secretKey: 'bytes', publicKey: 'bytes' };
 const U64STATE_FIELDS = { hi: 'nums', lo: 'nums' };
+const U64LIMBS_FIELDS = { l3: 'nums', l2: 'nums', l1: 'nums', l0: 'nums' };
 
 function parseTypeNode(node) {
   assert(node, 'missing type annotation');
@@ -107,6 +108,7 @@ function parseTypeNode(node) {
     if (name === 'Adrs') return 'Adrs';
     if (name === 'CoreKeyPair') return 'CoreKeyPair';
     if (name === 'U64State') return 'U64State';
+    if (name === 'U64Limbs') return 'U64Limbs';
     if (name === 'HashFamily') return 'family';
     if (name === 'ParameterName') return 'string';
     fail('unsupported type reference ' + name);
@@ -130,6 +132,7 @@ function leanType(t) {
     case 'Adrs': return 'Adrs';
     case 'CoreKeyPair': return 'CoreKeyPair';
     case 'U64State': return 'U64State';
+    case 'U64Limbs': return 'U64Limbs';
     default: fail('no Lean type for ' + t);
   }
 }
@@ -181,6 +184,9 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
       if (obj.type === 'U64State' && U64STATE_FIELDS[prop]) {
         return { type: U64STATE_FIELDS[prop], code: obj.code + '.' + prop };
       }
+      if (obj.type === 'U64Limbs' && U64LIMBS_FIELDS[prop]) {
+        return { type: U64LIMBS_FIELDS[prop], code: obj.code + '.' + prop };
+      }
       if (obj.type === 'bytes' && prop === 'length') {
         const v = fresh('__len');
         lines.push('let ' + v + ' ← tsBytesLen ' + obj.code);
@@ -229,6 +235,10 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
       if (keys === Object.keys(U64STATE_FIELDS).sort().join(',')) {
         const body = Object.keys(U64STATE_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
         return { type: 'U64State', code: '({ ' + body + ' } : U64State)' };
+      }
+      if (keys === Object.keys(U64LIMBS_FIELDS).sort().join(',')) {
+        const body = Object.keys(U64LIMBS_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
+        return { type: 'U64Limbs', code: '({ ' + body + ' } : U64Limbs)' };
       }
       if (keys === Object.keys(PARAM_FIELDS).sort().join(',')) {
         const body = Object.keys(PARAM_FIELDS).map((k) => k + ' := ' + fields.get(k).code).join(', ');
@@ -319,7 +329,7 @@ function makeEmitter(fnSigs, constTypes, selfName, selfHeightParam) {
           [ts.SyntaxKind.AsteriskToken]: 'tsMul',
           [ts.SyntaxKind.PercentToken]: 'tsMod',
           [ts.SyntaxKind.LessThanLessThanToken]: opts.u32Mode ? 'tsU32Shl' : 'tsShl32',
-          [ts.SyntaxKind.BarToken]: opts.u32Mode ? 'tsU32BitOr' : undefined,
+          [ts.SyntaxKind.BarToken]: opts.u32Mode ? 'tsU32BitOr' : 'tsBitOr32',
           [ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken]: 'tsUshr32',
           [ts.SyntaxKind.AmpersandToken]: 'tsBitAnd32',
           [ts.SyntaxKind.CaretToken]: 'tsBitXor32',
@@ -853,7 +863,7 @@ function extractPrimitives(sourceText) {
   const out = [
     'import CoreTS.Semantics', '',
     '/-! Auto-generated from src/primitives.ts by formal/extract/extract-core.mjs. Do not edit by hand. -/', '',
-    'set_option linter.unusedVariables false', 'namespace Generated.Primitives', 'open CoreTS', '',
+    'set_option linter.unusedVariables false', 'set_option maxRecDepth 2048', 'namespace Generated.Primitives', 'open CoreTS', '',
   ];
   for (const stmt of sf.statements) {
     if (ts.isImportDeclaration(stmt) || ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt)) continue;
