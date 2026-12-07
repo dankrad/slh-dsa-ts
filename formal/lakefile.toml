@@ -1,0 +1,22 @@
+name = "slhdsa_ts_proofs"
+version = "0.1.0"
+defaultTargets = ["Proofs"]
+
+[[lean_lib]]
+name = "Spec"
+
+[[lean_lib]]
+name = "CoreTS"
+
+[[lean_lib]]
+name = "CoreJS"
+
+[[lean_lib]]
+name = "Generated"
+
+[[lean_lib]]
+name = "Proofs"
+
+[[lean_exe]]
+name = "diff_runner"
+root = "DiffRunner"
