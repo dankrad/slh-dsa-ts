@@ -927,32 +927,26 @@ function main() {
   const mode = process.argv[2] || '--write';
   if (mode === '--self-test') { runSelfTest(); return; }
   const paramsSrc = fs.readFileSync(path.join(root, 'src/params.ts'), 'utf8');
-  const primSrc = fs.readFileSync(path.join(root, 'src/primitives.ts'), 'utf8');
   const coreSrc = fs.readFileSync(path.join(root, 'src/core.ts'), 'utf8');
   const genParams = extractParams(paramsSrc);
-  const genPrims = extractPrimitives(primSrc);
   const genCore = extractCore(coreSrc);
 
   const paramsOut = path.join(root, 'formal/Generated/Params.lean');
-  const primsOut = path.join(root, 'formal/Generated/Primitives.lean');
   const coreOut = path.join(root, 'formal/Generated/Core.lean');
 
   if (mode === '--check') {
     const curParams = fs.existsSync(paramsOut) ? fs.readFileSync(paramsOut, 'utf8') : '';
-    const curPrims = fs.existsSync(primsOut) ? fs.readFileSync(primsOut, 'utf8') : '';
     const curCore = fs.existsSync(coreOut) ? fs.readFileSync(coreOut, 'utf8') : '';
     assert(curParams === genParams, 'formal/Generated/Params.lean is stale; run extract-core.mjs');
-    assert(curPrims === genPrims, 'formal/Generated/Primitives.lean is stale; run extract-core.mjs');
     assert(curCore === genCore, 'formal/Generated/Core.lean is stale; run extract-core.mjs');
-    console.log('CoreTS extraction freshness check passed (Params.lean + Primitives.lean + Core.lean match src/)');
+    console.log('CoreTS extraction freshness check passed (Params.lean + Core.lean match src/)');
     return;
   }
   if (mode === '--write') {
     fs.mkdirSync(path.dirname(paramsOut), { recursive: true });
     fs.writeFileSync(paramsOut, genParams, 'utf8');
-    fs.writeFileSync(primsOut, genPrims, 'utf8');
     fs.writeFileSync(coreOut, genCore, 'utf8');
-    console.log('Extracted Params (' + genParams.split('\n').length + '), Primitives (' + genPrims.split('\n').length + '), Core (' + genCore.split('\n').length + ')');
+    console.log('Extracted Params (' + genParams.split('\n').length + '), Core (' + genCore.split('\n').length + ')');
     return;
   }
   fail('unknown mode ' + mode);

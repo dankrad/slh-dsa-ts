@@ -441,25 +441,25 @@ def SelfContainedCorrect (genParam : TSM CoreTS.Parameters) (sp : Spec.Params) :
         let (sk, pk) := Spec.slhKeygenInternal sp skSeed skPrf pkSeed
         .ok { secretKey := sk, publicKey := pk }) ∧
     -- 2. Sign (internal)
-    (∀ msg sk addrnd, msg.length ≤ 2 ^ 47 → sk.length = 4 * sp.n → addrnd.length = sp.n →
+    (∀ msg sk addrnd, msg.length ≤ 2 ^ 27 → sk.length = 4 * sp.n → addrnd.length = sp.n →
       signInternalCore Proofs.Primitives.verifiedPrimitives p msg sk addrnd =
         .ok (Spec.slhSignInternal sp msg sk addrnd)) ∧
     -- 3. Verify (internal)
-    (∀ msg sig pk, msg.length ≤ 2 ^ 47 → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+    (∀ msg sig pk, msg.length ≤ 2 ^ 27 → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
       verifyInternalCore Proofs.Primitives.verifiedPrimitives p msg sig pk =
         .ok (Spec.slhVerifyInternal sp msg sig pk)) ∧
     -- 4. Sign (FIPS 205 pure external with context)
-    (∀ msg ctx sk addrnd, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sk.length = 4 * sp.n → addrnd.length = sp.n →
+    (∀ msg ctx sk addrnd, msg.length ≤ 2 ^ 26 → ctx.length ≤ MAX_SAFE_INT → sk.length = 4 * sp.n → addrnd.length = sp.n →
       signCore Proofs.Primitives.verifiedPrimitives p msg ctx sk addrnd =
         .ok (Spec.slhSign sp msg ctx sk addrnd)) ∧
     -- 5. Verify (FIPS 205 pure external with context)
-    (∀ msg sig ctx pk, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+    (∀ msg sig ctx pk, msg.length ≤ 2 ^ 26 → ctx.length ≤ MAX_SAFE_INT → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
       verifyCore Proofs.Primitives.verifiedPrimitives p msg sig ctx pk =
         .ok (Spec.slhVerify sp msg sig ctx pk)) ∧
     -- 6. End-to-end round-trip completeness (internal)
     (∀ skSeed skPrf pkSeed msg addrnd,
       skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
-      msg.length ≤ 2 ^ 47 → addrnd.length = sp.n →
+      msg.length ≤ 2 ^ 27 → addrnd.length = sp.n →
       ∃ kp sig,
         keygenInternalCore Proofs.Primitives.verifiedPrimitives p skSeed skPrf pkSeed = .ok kp ∧
         signInternalCore Proofs.Primitives.verifiedPrimitives p msg kp.secretKey addrnd = .ok sig ∧
@@ -467,7 +467,7 @@ def SelfContainedCorrect (genParam : TSM CoreTS.Parameters) (sp : Spec.Params) :
     -- 7. End-to-end round-trip completeness (pure external with context ≤ 255)
     (∀ skSeed skPrf pkSeed msg ctx addrnd,
       skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
-      msg.length ≤ 2 ^ 46 → ctx.length ≤ 255 → addrnd.length = sp.n →
+      msg.length ≤ 2 ^ 26 → ctx.length ≤ 255 → addrnd.length = sp.n →
       ∃ kp sig,
         keygenInternalCore Proofs.Primitives.verifiedPrimitives p skSeed skPrf pkSeed = .ok kp ∧
         signCore Proofs.Primitives.verifiedPrimitives p msg ctx kp.secretKey addrnd = .ok (some sig) ∧

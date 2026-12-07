@@ -6,7 +6,7 @@ import Proofs.Params
 import CoreJS.Rules
 import CoreJS.DistGlobals
 import CoreJS.Tactics
-import CoreJS.BridgePrimitives
+import CoreJS.WasmHostBridge
 
 namespace CoreJS.BridgeCore
 
@@ -15,7 +15,7 @@ open CoreJS
 open CoreJS.Rules
 open CoreJS.DistGlobals
 open CoreJS.Tactics
-open CoreJS.BridgePrimitives
+open CoreJS.WasmHostBridge
 open Generated.DistAst
 open Proofs.Primitives
 
@@ -71,81 +71,57 @@ theorem paramsBounds_of_match {p : Parameters} {sp : Spec.Params}
 
 /-! ## Method-call bridges for verifiedPrimsJS -/
 
-theorem sha256Core_eq_verified (m : Bytes) (hm : m.length ≤ 2 ^ 49) :
-    Generated.Primitives.sha256Core m = .ok (verifiedPrimitives.sha256 m) := by
-  rw [Proofs.PrimSha256.sha256Core_correct m hm, verified_sha256 m hm]
-
-theorem sha512Core_eq_verified (m : Bytes) (hm : m.length ≤ 2 ^ 49) :
-    Generated.Primitives.sha512Core m = .ok (verifiedPrimitives.sha512 m) := by
-  rw [Proofs.PrimSha512.sha512Core_correct m hm, verified_sha512 m hm]
-
-theorem shake256Core_eq_verified (m : Bytes) (n : Nat) (hm : m.length ≤ 2 ^ 48) (hn : n ≤ 2 ^ 48) :
-    Generated.Primitives.shake256Core m n = .ok (verifiedPrimitives.shake256 m n) := by
-  rw [Proofs.PrimShake256.shake256Core_correct m n hm hn, verified_shake256 m n hm hn]
-
-theorem hmacSha256Core_eq_verified (k m : Bytes) (hk : k.length ≤ 2 ^ 48) (hm : m.length ≤ 2 ^ 48) :
-    Generated.Primitives.hmacSha256Core k m = .ok (verifiedPrimitives.hmacSha256 k m) := by
-  rw [Proofs.PrimSha256.hmacSha256Core_correct k m hk hm, verified_hmacSha256 k m hk hm]
-
-theorem hmacSha512Core_eq_verified (k m : Bytes) (hk : k.length ≤ 2 ^ 48) (hm : m.length ≤ 2 ^ 48) :
-    Generated.Primitives.hmacSha512Core k m = .ok (verifiedPrimitives.hmacSha512 k m) := by
-  rw [Proofs.PrimSha512.hmacSha512Core_correct k m hk hm, verified_hmacSha512 k m hk hm]
-
-theorem bytesEqualCore_eq_verified (a b : Bytes) (ha : a.length ≤ MAX_SAFE_INT) (hb : b.length ≤ MAX_SAFE_INT) :
-    Generated.Primitives.bytesEqualCore a b = .ok (verifiedPrimitives.bytesEqual a b) := by
-  rw [Proofs.PrimSha256.bytesEqualCore_correct a b ha hb, verified_bytesEqual a b ha hb]
-
 theorem eval_sha256 {env e1 msg}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes msg))
-    (hm : msg.length ≤ 2 ^ 49) :
+    (hm : msg.length ≤ 2 ^ 29) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "sha256" [e1]) (.bytes (verifiedPrimitives.sha256 msg)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 evalList_nil) rfl
-    (sha256Core_runsTo msg _ (sha256Core_eq_verified msg hm))
+    (sha256Core_runsTo msg hm)
 
 theorem eval_sha512 {env e1 msg}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes msg))
-    (hm : msg.length ≤ 2 ^ 49) :
+    (hm : msg.length ≤ 2 ^ 29) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "sha512" [e1]) (.bytes (verifiedPrimitives.sha512 msg)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 evalList_nil) rfl
-    (sha512Core_runsTo msg _ (sha512Core_eq_verified msg hm))
+    (sha512Core_runsTo msg hm)
 
 theorem eval_shake256 {env e1 e2 msg outLen}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes msg))
     (h2 : EvalTo distProgram distGlobals env e2 (jsNumOfNat outLen))
-    (hm : msg.length ≤ 2 ^ 48) (hn : outLen ≤ 2 ^ 48) :
+    (hm : msg.length ≤ 2 ^ 28) (hn : outLen ≤ 2 ^ 28) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "shake256" [e1, e2]) (.bytes (verifiedPrimitives.shake256 msg outLen)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 (evalList_cons h2 evalList_nil)) rfl
-    (shake256Core_runsTo msg outLen _ (shake256Core_eq_verified msg outLen hm hn))
+    (shake256Core_runsTo msg outLen hm hn)
 
 theorem eval_hmacSha256 {env e1 e2 key msg}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes key))
     (h2 : EvalTo distProgram distGlobals env e2 (.bytes msg))
-    (hk : key.length ≤ 2 ^ 48) (hm : msg.length ≤ 2 ^ 48) :
+    (hk : key.length ≤ 2 ^ 28) (hm : msg.length ≤ 2 ^ 28) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "hmacSha256" [e1, e2]) (.bytes (verifiedPrimitives.hmacSha256 key msg)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 (evalList_cons h2 evalList_nil)) rfl
-    (hmacSha256Core_runsTo key msg _ (hmacSha256Core_eq_verified key msg hk hm))
+    (hmacSha256Core_runsTo key msg hk hm)
 
 theorem eval_hmacSha512 {env e1 e2 key msg}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes key))
     (h2 : EvalTo distProgram distGlobals env e2 (.bytes msg))
-    (hk : key.length ≤ 2 ^ 48) (hm : msg.length ≤ 2 ^ 48) :
+    (hk : key.length ≤ 2 ^ 28) (hm : msg.length ≤ 2 ^ 28) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "hmacSha512" [e1, e2]) (.bytes (verifiedPrimitives.hmacSha512 key msg)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 (evalList_cons h2 evalList_nil)) rfl
-    (hmacSha512Core_runsTo key msg _ (hmacSha512Core_eq_verified key msg hk hm))
+    (hmacSha512Core_runsTo key msg hk hm)
 
 theorem eval_bytesEqual {env e1 e2 a b}
     (hp : EvalTo distProgram distGlobals env (.var "prim") verifiedPrimsJS)
     (h1 : EvalTo distProgram distGlobals env e1 (.bytes a))
     (h2 : EvalTo distProgram distGlobals env e2 (.bytes b))
-    (ha : a.length ≤ MAX_SAFE_INT) (hb : b.length ≤ MAX_SAFE_INT) :
+    (ha : a.length ≤ 2 ^ 28) (hb : b.length ≤ 2 ^ 28) :
     EvalTo distProgram distGlobals env (.mcall (.var "prim") "bytesEqual" [e1, e2]) (.bool (verifiedPrimitives.bytesEqual a b)) :=
   eval_mcall_var (by decide) (by decide) hp (evalList_cons h1 (evalList_cons h2 evalList_nil)) rfl
-    (bytesEqualCore_runsTo a b _ (bytesEqualCore_eq_verified a b ha hb))
+    (bytesEqualCore_runsTo a b ha hb)
 
 /-! ## Length helpers for CoreTS byte operations -/
 
@@ -552,7 +528,7 @@ private theorem eval_encodeAdrsCompressed {env e1 a out}
 /-! ## 14-21. Tweakable hash functions (wired to verifiedPrimsJS) -/
 
 theorem hashF_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (adrs : Adrs) (msg out : Bytes)
-    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashF verifiedPrimitives p pkSeed adrs msg = .ok out) :
     RunsTo distProgram distGlobals "hashF"
       [verifiedPrimsJS, encParams p, .bytes pkSeed, encAdrs adrs, .bytes msg] (.bytes out) := by
@@ -562,7 +538,7 @@ theorem hashF_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
   cases hf : p.family
   · simp only [hf] at hts
     ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-    have hcatLen : cat.length ≤ 2 ^ 49 := by
+    have hcatLen : cat.length ≤ 2 ^ 29 := by
       rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
       unfold tsSub at hpad; split at hpad <;> cases hpad; omega
     refine exec_seq (exec_if_false (eval_family_eq_shake_sha2 (by js_eval) hf) exec_nil) ?_
@@ -570,7 +546,7 @@ theorem hashF_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
     js_straight
   · simp only [hf] at hts
     ts_step hts ea hea; ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by
+    have hcatLen : cat.length ≤ 2 ^ 28 := by
       rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval_with [eval_encodeAdrs]) (by js_eval) hcatLen (by omega)))
@@ -586,7 +562,7 @@ theorem hashPRF_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed skSeed : 
   cases hf : p.family
   · simp only [hf] at hts
     ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-    have hcatLen : cat.length ≤ 2 ^ 49 := by
+    have hcatLen : cat.length ≤ 2 ^ 29 := by
       rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
       unfold tsSub at hpad; split at hpad <;> cases hpad; omega
     refine exec_seq (exec_if_false (eval_family_eq_shake_sha2 (by js_eval) hf) exec_nil) ?_
@@ -594,13 +570,13 @@ theorem hashPRF_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed skSeed : 
     js_straight
   · simp only [hf] at hts
     ts_step hts ea hea; ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by
+    have hcatLen : cat.length ≤ 2 ^ 28 := by
       rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval_with [eval_encodeAdrs]) (by js_eval) hcatLen (by omega)))
 
 theorem hashH_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (adrs : Adrs) (msg out : Bytes)
-    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashH verifiedPrimitives p pkSeed adrs msg = .ok out) :
     RunsTo distProgram distGlobals "hashH"
       [verifiedPrimsJS, encParams p, .bytes pkSeed, encAdrs adrs, .bytes msg] (.bytes out) := by
@@ -614,7 +590,7 @@ theorem hashH_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
     by_cases h16 : p.n = 16
     · simp only [show (p.n == 16) = true by simp [h16], ↓reduceIte] at hts
       ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 49 := by
+      have hcatLen : cat.length ≤ 2 ^ 29 := by
         rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
         unfold tsSub at hpad; split at hpad <;> cases hpad; omega
       refine exec_seq_ret (exec_if_true (by rw [show true = (p.n == 16) by simp [h16]]; js_eval) ?_)
@@ -623,7 +599,7 @@ theorem hashH_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
     · have h16f : (p.n == 16) = false := beq_false_of_ne h16
       simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hts
       ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 49 := by
+      have hcatLen : cat.length ≤ 2 ^ 29 := by
         rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
         unfold tsSub at hpad; split at hpad <;> cases hpad; omega
       refine exec_seq (exec_if_false (by rw [← h16f]; js_eval) exec_nil) ?_
@@ -631,13 +607,13 @@ theorem hashH_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
       js_straight
   · simp only [hf] at hts
     ts_step hts ea hea; ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by
+    have hcatLen : cat.length ≤ 2 ^ 28 := by
       rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval_with [eval_encodeAdrs]) (by js_eval) hcatLen (by omega)))
 
 theorem hashT_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (adrs : Adrs) (msg out : Bytes)
-    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashT verifiedPrimitives p pkSeed adrs msg = .ok out) :
     RunsTo distProgram distGlobals "hashT"
       [verifiedPrimsJS, encParams p, .bytes pkSeed, encAdrs adrs, .bytes msg] (.bytes out) := by
@@ -651,7 +627,7 @@ theorem hashT_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
     by_cases h16 : p.n = 16
     · simp only [show (p.n == 16) = true by simp [h16], ↓reduceIte] at hts
       ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 49 := by
+      have hcatLen : cat.length ≤ 2 ^ 29 := by
         rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
         unfold tsSub at hpad; split at hpad <;> cases hpad; omega
       refine exec_seq_ret (exec_if_true (by rw [show true = (p.n == 16) by simp [h16]]; js_eval) ?_)
@@ -660,7 +636,7 @@ theorem hashT_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
     · have h16f : (p.n == 16) = false := beq_false_of_ne h16
       simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hts
       ts_step hts pad hpad; ts_step hts z hz; ts_step hts ea hea; ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 49 := by
+      have hcatLen : cat.length ≤ 2 ^ 29 := by
         rw [tsBytesConcat_len hcat]; simp [tsZeroBytes_len hz, encodeAdrsCompressed_len hea]
         unfold tsSub at hpad; split at hpad <;> cases hpad; omega
       refine exec_seq (exec_if_false (by rw [← h16f]; js_eval) exec_nil) ?_
@@ -668,13 +644,13 @@ theorem hashT_runsTo (p : Parameters) (hpB : ParamsBounds p) (pkSeed : Bytes) (a
       js_straight
   · simp only [hf] at hts
     ts_step hts ea hea; ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by
+    have hcatLen : cat.length ≤ 2 ^ 28 := by
       rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval_with [eval_encodeAdrs]) (by js_eval) hcatLen (by omega)))
 
 theorem hashPRFmsg_runsTo (p : Parameters) (hpB : ParamsBounds p) (skPrf optRand msg out : Bytes)
-    (hsk : skPrf.length ≤ 64) (hopt : optRand.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hsk : skPrf.length ≤ 64) (hopt : optRand.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashPRFmsg verifiedPrimitives p skPrf optRand msg = .ok out) :
     RunsTo distProgram distGlobals "hashPRFmsg"
       [verifiedPrimsJS, encParams p, .bytes skPrf, .bytes optRand, .bytes msg] (.bytes out) := by
@@ -688,25 +664,25 @@ theorem hashPRFmsg_runsTo (p : Parameters) (hpB : ParamsBounds p) (skPrf optRand
     by_cases h16 : p.n = 16
     · simp only [show (p.n == 16) = true by simp [h16], ↓reduceIte] at hts
       ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+      have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
       refine exec_seq_ret (exec_if_true (by rw [show true = (p.n == 16) by simp [h16]]; js_eval) ?_)
       refine exec_seq (exec_decl (eval_hmacSha256 (by js_eval) (by js_eval) (by js_eval) (by omega) hcatLen)) ?_
       js_straight
     · have h16f : (p.n == 16) = false := beq_false_of_ne h16
       simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hts
       ts_step hts cat hcat
-      have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+      have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
       refine exec_seq (exec_if_false (by rw [← h16f]; js_eval) exec_nil) ?_
       refine exec_seq (exec_decl (eval_hmacSha512 (by js_eval) (by js_eval) (by js_eval) (by omega) hcatLen)) ?_
       js_straight
   · simp only [hf] at hts
     ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval) (by js_eval) hcatLen (by omega)))
 
 theorem mgf1Sha256_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
-    (hs : seed.length ≤ 2 ^ 48)
+    (hs : seed.length ≤ 2 ^ 28)
     (hts : Generated.Core.mgf1Sha256 verifiedPrimitives seed outLen = .ok out) :
     RunsTo distProgram distGlobals "mgf1Sha256"
       [verifiedPrimsJS, .bytes seed, jsNumOfNat outLen] (.bytes out) := by
@@ -724,7 +700,7 @@ theorem mgf1Sha256_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
   · intro c acc v e hc ⟨hpv, hsd, hol, hch⟩ hstep
     clear hmap
     ts_step hstep tb htb; ts_step hstep ccat hccat; cases hstep
-    have hccatLen : ccat.length ≤ 2 ^ 49 := by
+    have hccatLen : ccat.length ≤ 2 ^ 29 := by
       rw [tsBytesConcat_len hccat]; simp [toByte_len htb]; omega
     apply Exists.intro; constructor
     · refine exec_seq (exec_push (eval_sha256 (by js_eval) (by js_eval_with [eval_toByte]) hccatLen) (by js_lookup)) exec_nil
@@ -733,7 +709,7 @@ theorem mgf1Sha256_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
   js_straight
 
 theorem mgf1Sha512_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
-    (hs : seed.length ≤ 2 ^ 48)
+    (hs : seed.length ≤ 2 ^ 28)
     (hts : Generated.Core.mgf1Sha512 verifiedPrimitives seed outLen = .ok out) :
     RunsTo distProgram distGlobals "mgf1Sha512"
       [verifiedPrimsJS, .bytes seed, jsNumOfNat outLen] (.bytes out) := by
@@ -751,7 +727,7 @@ theorem mgf1Sha512_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
   · intro c acc v e hc ⟨hpv, hsd, hol, hch⟩ hstep
     clear hmap
     ts_step hstep tb htb; ts_step hstep ccat hccat; cases hstep
-    have hccatLen : ccat.length ≤ 2 ^ 49 := by
+    have hccatLen : ccat.length ≤ 2 ^ 29 := by
       rw [tsBytesConcat_len hccat]; simp [toByte_len htb]; omega
     apply Exists.intro; constructor
     · refine exec_seq (exec_push (eval_sha512 (by js_eval) (by js_eval_with [eval_toByte]) hccatLen) (by js_lookup)) exec_nil
@@ -760,7 +736,7 @@ theorem mgf1Sha512_runsTo (seed : Bytes) (outLen : Nat) (out : Bytes)
   js_straight
 
 theorem hashHmsg_runsTo (p : Parameters) (hpB : ParamsBounds p) (r pkSeed pkRoot msg out : Bytes)
-    (hr : r.length ≤ 64) (hpk : pkSeed.length ≤ 64) (hroot : pkRoot.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hr : r.length ≤ 64) (hpk : pkSeed.length ≤ 64) (hroot : pkRoot.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashHmsg verifiedPrimitives p r pkSeed pkRoot msg = .ok out) :
     RunsTo distProgram distGlobals "hashHmsg"
       [verifiedPrimsJS, encParams p, .bytes r, .bytes pkSeed, .bytes pkRoot, .bytes msg] (.bytes out) := by
@@ -774,26 +750,26 @@ theorem hashHmsg_runsTo (p : Parameters) (hpB : ParamsBounds p) (r pkSeed pkRoot
     by_cases h16 : p.n = 16
     · simp only [show (p.n == 16) = true by simp [h16], ↓reduceIte] at hts
       ts_step hts cat1 hcat1; ts_step hts cat2 hcat2
-      have hcat1Len : cat1.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat1]; simp; omega
+      have hcat1Len : cat1.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat1]; simp; omega
       have hinnerLen : (verifiedPrimitives.sha256 cat1).length = 32 := by
-        rw [verified_sha256 cat1 hcat1Len]; exact Proofs.Hashes.sha256_length cat1
-      have hcat2Len : cat2.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat2]; simp [hinnerLen]; omega
+        rw [verified_sha256 cat1 hcat1Len]; exact Wasm.ProofSha256.sha256_len cat1
+      have hcat2Len : cat2.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat2]; simp [hinnerLen]; omega
       refine exec_seq_ret (exec_if_true (by rw [show true = (p.n == 16) by simp [h16]]; js_eval) ?_)
       refine exec_seq (exec_decl (eval_sha256 (by js_eval) (by js_eval) hcat1Len)) ?_
       exact exec_seq_ret (exec_ret (eval_call_fn (evalList_cons (by js_eval) (evalList_cons (by js_eval) (evalList_cons (by js_eval) evalList_nil))) rfl (mgf1Sha256_runsTo cat2 p.m out hcat2Len hts)))
     · have h16f : (p.n == 16) = false := beq_false_of_ne h16
       simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hts
       ts_step hts cat1 hcat1; ts_step hts cat2 hcat2
-      have hcat1Len : cat1.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat1]; simp; omega
+      have hcat1Len : cat1.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat1]; simp; omega
       have hinnerLen : (verifiedPrimitives.sha512 cat1).length = 64 := by
-        rw [verified_sha512 cat1 hcat1Len]; exact Proofs.Hashes.sha512_length cat1
-      have hcat2Len : cat2.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat2]; simp [hinnerLen]; omega
+        rw [verified_sha512 cat1 hcat1Len]; exact Wasm.ProofSha512.sha512_len cat1
+      have hcat2Len : cat2.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat2]; simp [hinnerLen]; omega
       refine exec_seq (exec_if_false (by rw [← h16f]; js_eval) exec_nil) ?_
       refine exec_seq (exec_decl (eval_sha512 (by js_eval) (by js_eval) hcat1Len)) ?_
       exact exec_seq_ret (exec_ret (eval_call_fn (evalList_cons (by js_eval) (evalList_cons (by js_eval) (evalList_cons (by js_eval) evalList_nil))) rfl (mgf1Sha512_runsTo cat2 p.m out hcat2Len hts)))
   · simp only [hf] at hts
     ts_step hts cat hcat; cases hts
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
     refine exec_seq_ret (exec_if_true (eval_family_eq_shake_shake (by js_eval) hf) ?_)
     exact exec_seq_ret (exec_ret (eval_shake256 (by js_eval) (by js_eval) (by js_eval) hcatLen (by omega)))
 
@@ -805,7 +781,7 @@ private theorem eval_hashF {env e1 e2 e3 e4 e5 p pkSeed adrs msg out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes pkSeed))
     (h4 : EvalTo distProgram distGlobals env e4 (encAdrs adrs))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes msg))
-    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashF verifiedPrimitives p pkSeed adrs msg = .ok out) :
     EvalTo distProgram distGlobals env (.call "hashF" [e1, e2, e3, e4, e5]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
@@ -829,7 +805,7 @@ private theorem eval_hashH {env e1 e2 e3 e4 e5 p pkSeed adrs msg out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes pkSeed))
     (h4 : EvalTo distProgram distGlobals env e4 (encAdrs adrs))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes msg))
-    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashH verifiedPrimitives p pkSeed adrs msg = .ok out) :
     EvalTo distProgram distGlobals env (.call "hashH" [e1, e2, e3, e4, e5]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
@@ -841,7 +817,7 @@ private theorem eval_hashT {env e1 e2 e3 e4 e5 p pkSeed adrs msg out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes pkSeed))
     (h4 : EvalTo distProgram distGlobals env e4 (encAdrs adrs))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes msg))
-    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashT verifiedPrimitives p pkSeed adrs msg = .ok out) :
     EvalTo distProgram distGlobals env (.call "hashT" [e1, e2, e3, e4, e5]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
@@ -853,7 +829,7 @@ private theorem eval_hashPRFmsg {env e1 e2 e3 e4 e5 p skPrf optRand msg out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes skPrf))
     (h4 : EvalTo distProgram distGlobals env e4 (.bytes optRand))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes msg))
-    (hpB : ParamsBounds p) (hsk : skPrf.length ≤ 64) (hopt : optRand.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hsk : skPrf.length ≤ 64) (hopt : optRand.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashPRFmsg verifiedPrimitives p skPrf optRand msg = .ok out) :
     EvalTo distProgram distGlobals env (.call "hashPRFmsg" [e1, e2, e3, e4, e5]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
@@ -866,7 +842,7 @@ private theorem eval_hashHmsg {env e1 e2 e3 e4 e5 e6 p r pkSeed pkRoot msg out}
     (h4 : EvalTo distProgram distGlobals env e4 (.bytes pkSeed))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes pkRoot))
     (h6 : EvalTo distProgram distGlobals env e6 (.bytes msg))
-    (hpB : ParamsBounds p) (hr : r.length ≤ 64) (hpk : pkSeed.length ≤ 64) (hroot : pkRoot.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hr : r.length ≤ 64) (hpk : pkSeed.length ≤ 64) (hroot : pkRoot.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.hashHmsg verifiedPrimitives p r pkSeed pkRoot msg = .ok out) :
     EvalTo distProgram distGlobals env (.call "hashHmsg" [e1, e2, e3, e4, e5, e6]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 (evalList_cons h6 evalList_nil))))))
@@ -880,14 +856,14 @@ theorem block_len {p bytes idx out} (h : Generated.Core.block p bytes idx = .ok 
   rw [tsBytesSlice_len h]
   unfold tsAdd at hend; split at hend <;> cases hend; omega
 
-theorem hashF_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+theorem hashF_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (h : Generated.Core.hashF verifiedPrimitives p pkSeed adrs msg = .ok out) : out.length = p.n := by
   unfold Generated.Core.hashF at h; have hnLe := hpB.n_le
   cases hf : p.family <;> simp only [hf] at h
   · ts_step h pad hpad; ts_step h ea hea; ts_step h cat hcat
     rw [tsBytesSlice_len h]; omega
   · ts_step h ea hea; ts_step h cat hcat; cases h
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     rw [verified_shake256 cat p.n hcatLen (by omega)]; exact Spec.shake256_length cat p.n
 
 theorem hashPRF_len {p pkSeed skSeed adrs out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hsk : skSeed.length ≤ 64)
@@ -897,10 +873,10 @@ theorem hashPRF_len {p pkSeed skSeed adrs out} (hpB : ParamsBounds p) (hpk : pkS
   · ts_step h pad hpad; ts_step h ea hea; ts_step h cat hcat
     rw [tsBytesSlice_len h]; omega
   · ts_step h ea hea; ts_step h cat hcat; cases h
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     rw [verified_shake256 cat p.n hcatLen (by omega)]; exact Spec.shake256_length cat p.n
 
-theorem hashH_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+theorem hashH_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (h : Generated.Core.hashH verifiedPrimitives p pkSeed adrs msg = .ok out) : out.length = p.n := by
   unfold Generated.Core.hashH at h; have hnLe := hpB.n_le
   cases hf : p.family <;> simp only [hf] at h
@@ -910,10 +886,10 @@ theorem hashH_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.l
     · simp only [beq_false_of_ne h16, Bool.false_eq_true, ↓reduceIte] at h
       ts_step h pad hpad; ts_step h ea hea; ts_step h cat hcat; rw [tsBytesSlice_len h]; omega
   · ts_step h ea hea; ts_step h cat hcat; cases h
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     rw [verified_shake256 cat p.n hcatLen (by omega)]; exact Spec.shake256_length cat p.n
 
-theorem hashT_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 47)
+theorem hashT_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.length ≤ 64) (hm : msg.length ≤ 2 ^ 27)
     (h : Generated.Core.hashT verifiedPrimitives p pkSeed adrs msg = .ok out) : out.length = p.n := by
   unfold Generated.Core.hashT at h; have hnLe := hpB.n_le
   cases hf : p.family <;> simp only [hf] at h
@@ -923,11 +899,11 @@ theorem hashT_len {p pkSeed adrs msg out} (hpB : ParamsBounds p) (hpk : pkSeed.l
     · simp only [beq_false_of_ne h16, Bool.false_eq_true, ↓reduceIte] at h
       ts_step h pad hpad; ts_step h ea hea; ts_step h cat hcat; rw [tsBytesSlice_len h]; omega
   · ts_step h ea hea; ts_step h cat hcat; cases h
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp [encodeAdrs_len hea]; omega
     rw [verified_shake256 cat p.n hcatLen (by omega)]; exact Spec.shake256_length cat p.n
 
 theorem hashPRFmsg_len {p skPrf optRand msg out} (hpB : ParamsBounds p) (hsk : skPrf.length ≤ 64) (hopt : optRand.length ≤ 64)
-    (hm : msg.length ≤ 2 ^ 47) (h : Generated.Core.hashPRFmsg verifiedPrimitives p skPrf optRand msg = .ok out) : out.length = p.n := by
+    (hm : msg.length ≤ 2 ^ 27) (h : Generated.Core.hashPRFmsg verifiedPrimitives p skPrf optRand msg = .ok out) : out.length = p.n := by
   unfold Generated.Core.hashPRFmsg at h; have hnLe := hpB.n_le
   cases hf : p.family <;> simp only [hf] at h
   · by_cases h16 : p.n = 16
@@ -936,7 +912,7 @@ theorem hashPRFmsg_len {p skPrf optRand msg out} (hpB : ParamsBounds p) (hsk : s
     · simp only [beq_false_of_ne h16, Bool.false_eq_true, ↓reduceIte] at h
       ts_step h cat hcat; rw [tsBytesSlice_len h]; omega
   · ts_step h cat hcat; cases h
-    have hcatLen : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+    have hcatLen : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
     rw [verified_shake256 cat p.n hcatLen (by omega)]; exact Spec.shake256_length cat p.n
 
 private theorem sh_lt_of_ushr {idx j sh : Nat} (hidx : idx < 2 ^ 31) (h : tsUshr32 idx j = .ok sh) : sh < I32_HALF := by
@@ -1045,7 +1021,7 @@ theorem chain_runsTo (p : Parameters) (hpB : ParamsBounds p) (x : Bytes) (start 
     ⟨hx, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup⟩ ?_ ?_
   · intro j tmp tmp' e _ ⟨htmpLen, hpr, hp, hst, hpks, had, htmp⟩ hb
     ts_step hb t1 ht1; ts_step hb a2 ha2; ts_step hb r3 hr3; cases hb
-    have htmpLen' : tmp.length ≤ 2 ^ 47 := by omega
+    have htmpLen' : tmp.length ≤ 2 ^ 27 := by omega
     have hnewLen : tmp'.length ≤ 64 := by rw [hashF_len hpB hpk htmpLen' hr3]; omega
     apply Exists.intro; constructor
     · js_straight_with [eval_hashF, eval_withWord3]
@@ -1138,7 +1114,7 @@ theorem wotsPkGen_len {p skSeed pkSeed adrs out} (hpB : ParamsBounds p)
     ts_step hb a2 ha2; ts_step hb sk hsk'; ts_step hb t4 ht4; ts_step hb a5 ha5
     have hskLen : sk.length ≤ 64 := by rw [hashPRF_len hpB hpk hsk hsk']; omega
     exact chain_len hpB hskLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -1157,7 +1133,7 @@ theorem wotsPkGen_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed pkSeed 
     ts_step hb a2 ha2; ts_step hb sk hsk'; ts_step hb t4 ht4; ts_step hb a5 ha5
     have hskLen : sk.length ≤ 64 := by rw [hashPRF_len hpB hpk hsk hsk']; omega
     exact chain_len hpB hskLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -1249,7 +1225,7 @@ theorem wotsPkFromSig_len {p sig msg pkSeed adrs out} (hpB : ParamsBounds p) (hp
     ts_step hb d hd; ts_step hb blk hblk; ts_step hb t4 ht4; ts_step hb t5 ht5; ts_step hb a6 ha6
     have hblkLen : blk.length ≤ 64 := by rw [block_len hblk]; omega
     exact chain_len hpB hblkLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -1268,7 +1244,7 @@ theorem wotsPkFromSig_runsTo (p : Parameters) (hpB : ParamsBounds p) (sig msg pk
     ts_step hb d hd; ts_step hb blk hblk; ts_step hb t4 ht4; ts_step hb t5 ht5; ts_step hb a6 ha6
     have hblkLen : blk.length ≤ 64 := by rw [block_len hblk]; omega
     exact chain_len hpB hblkLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -1333,7 +1309,7 @@ theorem xmssNode_len {p skSeed index height pkSeed adrs out} (hpB : ParamsBounds
       have hlLen : lnode.length = p.n := ih hlnode
       have hrLen : rnode.length = p.n := ih hrnode
       have hnLe := hpB.n_le
-      have hcatLen : cat.length ≤ 2 ^ 47 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
       exact hashH_len hpB hpk hcatLen hts
 
 theorem xmssNode_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed : Bytes) (index height : Nat) (pkSeed : Bytes) (adrs : Adrs) (out : Bytes)
@@ -1369,7 +1345,7 @@ theorem xmssNode_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed : Bytes)
       have hlLen : lnode.length = p.n := xmssNode_len hpB hsk hpk hlnode
       have hrLen : rnode.length = p.n := xmssNode_len hpB hsk hpk hrnode
       have hnLe := hpB.n_le
-      have hcatLen : cat.length ≤ 2 ^ 47 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
       have eval_l : ∀ {env e1 e2 e3 e4 e5 e6 e7},
           EvalTo distProgram distGlobals env e1 verifiedPrimsJS →
           EvalTo distProgram distGlobals env e2 (encParams p) →
@@ -1429,12 +1405,12 @@ theorem climb_len {p startNode idx startTreeIdx auth height pkSeed adrs out} (hp
     · simp only [show (bit == 0) = true by simp [h0], ↓reduceIte] at hb
       ts_step hb ti1 hti1; ts_step hb t5 ht5; ts_step hb a6 ha6; ts_step hb a7 ha7; ts_step hb cat hcat
       ts_step hb n9 hn9; cases hb
-      have hcatLen : cat.length ≤ 2 ^ 47 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
       rw [hashH_len hpB hpk hcatLen hn9]; omega
     · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at hb
       ts_step hb t10 ht10; ts_step hb ti1 hti1; ts_step hb t12 ht12; ts_step hb a13 ha13; ts_step hb a14 ha14; ts_step hb cat hcat
       ts_step hb n16 hn16; cases hb
-      have hcatLen : cat.length ≤ 2 ^ 47 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
       rw [hashH_len hpB hpk hcatLen hn16]; omega)
 
 private theorem exec_single {prog globals env s env'} (h : ExecStmtTo prog globals env s (.cont env')) :
@@ -1492,7 +1468,7 @@ theorem climb_runsTo (p : Parameters) (hpB : ParamsBounds p) (startNode : Bytes)
     · simp only [show (bit == 0) = true by simp [h0], ↓reduceIte] at hb
       ts_step hb ti1 hti1; ts_step hb t5 ht5; ts_step hb a6 ha6; ts_step hb a7 ha7; ts_step hb cat hcat
       ts_step hb n9 hn9; cases hb
-      have hcatLen : cat.length ≤ 2 ^ 47 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
       have hnewLen : n9.length ≤ 64 := by rw [hashH_len hpB hpk hcatLen hn9]; omega
       apply Exists.intro; constructor
       · apply exec_seq (exec_decl (by js_eval_with [eval_block]))
@@ -1505,7 +1481,7 @@ theorem climb_runsTo (p : Parameters) (hpB : ParamsBounds p) (startNode : Bytes)
     · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at hb
       ts_step hb t10 ht10; ts_step hb ti1 hti1; ts_step hb t12 ht12; ts_step hb a13 ha13; ts_step hb a14 ha14; ts_step hb cat hcat
       ts_step hb n16 hn16; cases hb
-      have hcatLen : cat.length ≤ 2 ^ 47 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by dsimp only at hnodeLen; rw [tsBytesConcat_len hcat]; simp [hsibLen]; omega
       have hnewLen : n16.length ≤ 64 := by rw [hashH_len hpB hpk hcatLen hn16]; omega
       apply Exists.intro; constructor
       · apply exec_seq (exec_decl (by js_eval_with [eval_block]))
@@ -1738,8 +1714,8 @@ theorem htVerify_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg sig pkSeed 
     · js_straight_with [eval_withLayerTree, eval_xmssPkFromSig]
     · exact ⟨hnd1Len, hlf1Lt, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup, by js_lookup⟩
   · intro eFin ⟨hndLen, _, hpr, _, _, _, hpkr, _, _, hnd, _, _⟩
-    have h1 : nodeF.length ≤ MAX_SAFE_INT := by dsimp only at hndLen; unfold MAX_SAFE_INT; omega
-    have h2 : pkRoot.length ≤ MAX_SAFE_INT := by unfold MAX_SAFE_INT; omega
+    have h1 : nodeF.length ≤ 2 ^ 28 := by dsimp only at hndLen; omega
+    have h2 : pkRoot.length ≤ 2 ^ 28 := by omega
     exact exec_seq_ret (exec_ret (eval_bytesEqual (by js_eval) (by js_eval) (by js_eval) h1 h2))
 
 private theorem eval_htVerify {env e1 e2 e3 e4 e5 e6 e7 e8 p msg sig pkSeed idxTree idxLeaf pkRoot out}
@@ -1800,7 +1776,7 @@ theorem forsNode_len {p skSeed index height pkSeed adrs out} (hpB : ParamsBounds
     simp only [beq_self_eq_true, ↓reduceIte] at hts
     ts_step hts sk hsk'; ts_step hts a2 ha2; ts_step hts a3 ha3
     have hnLe := hpB.n_le
-    have hskLen : sk.length ≤ 2 ^ 47 := by rw [forsSkGen_len hpB hsk hpk hsk']; omega
+    have hskLen : sk.length ≤ 2 ^ 27 := by rw [forsSkGen_len hpB hsk hpk hsk']; omega
     exact hashF_len hpB hpk hskLen hts
   | succ h ih =>
     unfold Generated.Core.forsNode at hts
@@ -1817,7 +1793,7 @@ theorem forsNode_len {p skSeed index height pkSeed adrs out} (hpB : ParamsBounds
       have hlLen : lnode.length = p.n := ih hlnode
       have hrLen : rnode.length = p.n := ih hrnode
       have hnLe := hpB.n_le
-      have hcatLen : cat.length ≤ 2 ^ 47 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
       exact hashH_len hpB hpk hcatLen hts
 
 theorem forsNode_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed : Bytes) (index height : Nat) (pkSeed : Bytes) (adrs : Adrs) (out : Bytes)
@@ -1831,7 +1807,7 @@ theorem forsNode_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed : Bytes)
     simp only [beq_self_eq_true, ↓reduceIte] at hts
     ts_step hts sk hsk'; ts_step hts a2 ha2; ts_step hts a3 ha3
     have hnLe := hpB.n_le
-    have hskLen : sk.length ≤ 2 ^ 47 := by rw [forsSkGen_len hpB hsk hpk hsk']; omega
+    have hskLen : sk.length ≤ 2 ^ 27 := by rw [forsSkGen_len hpB hsk hpk hsk']; omega
     apply runsTo_intro (f := fn_forsNode) rfl rfl; dsimp only [fn_forsNode]
     refine exec_seq_ret (exec_if_true (by rw [show true = (0 == 0) by rfl]; exact eval_eq_nat (by js_eval) (by js_eval) (by unfold MAX_SAFE; omega) (by unfold MAX_SAFE; omega)) ?_)
     js_straight_with [eval_forsSkGen, eval_withWord2, eval_withWord3, eval_hashF]
@@ -1855,7 +1831,7 @@ theorem forsNode_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSeed : Bytes)
       have hlLen : lnode.length = p.n := forsNode_len hpB hsk hpk hlnode
       have hrLen : rnode.length = p.n := forsNode_len hpB hsk hpk hrnode
       have hnLe := hpB.n_le
-      have hcatLen : cat.length ≤ 2 ^ 47 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
+      have hcatLen : cat.length ≤ 2 ^ 27 := by rw [tsBytesConcat_len hcat]; simp [hlLen, hrLen]; omega
       have eval_l : ∀ {env e1 e2 e3 e4 e5 e6 e7},
           EvalTo distProgram distGlobals env e1 verifiedPrimsJS →
           EvalTo distProgram distGlobals env e2 (encParams p) →
@@ -1982,10 +1958,10 @@ theorem forsPkFromSig_len {p sig md pkSeed adrs out} (hpB : ParamsBounds p) (hpk
     ts_step hb t6 ht6; ts_step hb leaf hleaf; ts_step hb a8 ha8; ts_step hb a9 ha9; ts_step hb node hnode
     ts_step hb t11 ht11; ts_step hb t12 ht12; ts_step hb t13 ht13; ts_step hb authStart has
     ts_step hb t15 ht15; ts_step hb t16 ht16; ts_step hb auth hauth
-    have hskLen : sk.length ≤ 2 ^ 47 := by rw [block_len hblk]; omega
+    have hskLen : sk.length ≤ 2 ^ 27 := by rw [block_len hblk]; omega
     have hnodeLen : node.length ≤ 64 := by rw [hashF_len hpB hpk hskLen hnode]; omega
     exact climb_len hpB hnodeLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -2006,10 +1982,10 @@ theorem forsPkFromSig_runsTo (p : Parameters) (hpB : ParamsBounds p) (sig md pkS
     ts_step hb t6 ht6; ts_step hb leaf hleaf; ts_step hb a8 ha8; ts_step hb a9 ha9; ts_step hb node hnode
     ts_step hb t11 ht11; ts_step hb t12 ht12; ts_step hb t13 ht13; ts_step hb authStart has
     ts_step hb t15 ht15; ts_step hb t16 ht16; ts_step hb auth hauth
-    have hskLen : sk.length ≤ 2 ^ 47 := by rw [block_len hblk]; omega
+    have hskLen : sk.length ≤ 2 ^ 27 := by rw [block_len hblk]; omega
     have hnodeLen : node.length ≤ 64 := by rw [hashF_len hpB hpk hskLen hnode]; omega
     exact climb_len hpB hnodeLen hpk hb)
-  have hcatLen : cat.length ≤ 2 ^ 47 := by
+  have hcatLen : cat.length ≤ 2 ^ 27 := by
     rw [tsBytesConcat_len hcat]
     have := sum_length_le_of_forall hall
     rw [tsMapRange_len hloop] at this; omega
@@ -2032,7 +2008,7 @@ theorem forsPkFromSig_runsTo (p : Parameters) (hpB : ParamsBounds p) (sig md pkS
     ts_step hb t11 ht11; ts_step hb t12 ht12; ts_step hb t13 ht13; ts_step hb authStart has
     ts_step hb t15 ht15; ts_step hb t16 ht16; ts_step hb auth hauth
     have hidxValLt : idx < 2 ^ 31 := hidxLt idx (mem_of_tsArrGet hget)
-    have hskLen : sk.length ≤ 2 ^ 47 := by rw [block_len hblk]; omega
+    have hskLen : sk.length ≤ 2 ^ 27 := by rw [block_len hblk]; omega
     have hnodeLen : node.length ≤ 64 := by rw [hashF_len hpB hpk hskLen hnode]; omega
     ts_dedup
     apply Exists.intro; constructor
@@ -2116,7 +2092,7 @@ theorem keygenInternalCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (skSee
   js_straight_with [eval_withLayerTree, eval_xmssNode]
 
 theorem signInternalCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg sk addrnd : Bytes) (out : Bytes)
-    (hm : msg.length ≤ 2 ^ 47) (hadd : addrnd.length ≤ 64)
+    (hm : msg.length ≤ 2 ^ 27) (hadd : addrnd.length ≤ 64)
     (hts : Generated.Core.signInternalCore verifiedPrimitives p msg sk addrnd = .ok out) :
     RunsTo distProgram distGlobals "signInternalCore"
       [verifiedPrimsJS, encParams p, .bytes msg, .bytes sk, .bytes addrnd] (.bytes out) := by
@@ -2143,14 +2119,14 @@ private theorem eval_signInternalCore {env e1 e2 e3 e4 e5 p msg sk addrnd out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes msg))
     (h4 : EvalTo distProgram distGlobals env e4 (.bytes sk))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes addrnd))
-    (hpB : ParamsBounds p) (hm : msg.length ≤ 2 ^ 47) (hadd : addrnd.length ≤ 64)
+    (hpB : ParamsBounds p) (hm : msg.length ≤ 2 ^ 27) (hadd : addrnd.length ≤ 64)
     (hts : Generated.Core.signInternalCore verifiedPrimitives p msg sk addrnd = .ok out) :
     EvalTo distProgram distGlobals env (.call "signInternalCore" [e1, e2, e3, e4, e5]) (.bytes out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
     rfl (signInternalCore_runsTo p hpB msg sk addrnd out hm hadd hts)
 
 theorem verifyInternalCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg sig pk : Bytes) (out : Bool)
-    (hm : msg.length ≤ 2 ^ 47)
+    (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.verifyInternalCore verifiedPrimitives p msg sig pk = .ok out) :
     RunsTo distProgram distGlobals "verifyInternalCore"
       [verifiedPrimsJS, encParams p, .bytes msg, .bytes sig, .bytes pk] (.bool out) := by
@@ -2193,7 +2169,7 @@ private theorem eval_verifyInternalCore {env e1 e2 e3 e4 e5 p msg sig pk out}
     (h3 : EvalTo distProgram distGlobals env e3 (.bytes msg))
     (h4 : EvalTo distProgram distGlobals env e4 (.bytes sig))
     (h5 : EvalTo distProgram distGlobals env e5 (.bytes pk))
-    (hpB : ParamsBounds p) (hm : msg.length ≤ 2 ^ 47)
+    (hpB : ParamsBounds p) (hm : msg.length ≤ 2 ^ 27)
     (hts : Generated.Core.verifyInternalCore verifiedPrimitives p msg sig pk = .ok out) :
     EvalTo distProgram distGlobals env (.call "verifyInternalCore" [e1, e2, e3, e4, e5]) (.bool out) :=
   eval_call_fn (evalList_cons h1 (evalList_cons h2 (evalList_cons h3 (evalList_cons h4 (evalList_cons h5 evalList_nil)))))
@@ -2221,7 +2197,7 @@ private theorem eval_withContext {env e1 e2 msg ctx out}
   eval_call_fn (evalList_cons h1 (evalList_cons h2 evalList_nil)) rfl (withContext_runsTo msg ctx out hts)
 
 theorem signCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg ctx sk addrnd : Bytes) (out : Option Bytes)
-    (hm : msg.length ≤ 2 ^ 46) (hadd : addrnd.length ≤ 64)
+    (hm : msg.length ≤ 2 ^ 26) (hadd : addrnd.length ≤ 64)
     (hts : Generated.Core.signCore verifiedPrimitives p msg ctx sk addrnd = .ok out) :
     RunsTo distProgram distGlobals "signCore"
       [verifiedPrimsJS, encParams p, .bytes msg, .bytes ctx, .bytes sk, .bytes addrnd] (encOptBytes out) := by
@@ -2238,7 +2214,7 @@ theorem signCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg ctx sk addr
     exact eval_gt_nat (by js_eval) (by js_eval) hlenSafe (by unfold MAX_SAFE; omega)
   · simp only [hgt, ↓reduceIte] at hts
     ts_step hts mPrime hwc; ts_step hts sig hsi; cases hts
-    have hmPrime : mPrime.length ≤ 2 ^ 47 := by rw [withContext_len hwc]; omega
+    have hmPrime : mPrime.length ≤ 2 ^ 27 := by rw [withContext_len hwc]; omega
     refine exec_seq (exec_if_false ?_ exec_nil) ?_
     · rw [show false = decide (clen > 255) by simp [hgt]]
       exact eval_gt_nat (by js_eval) (by js_eval) hlenSafe (by unfold MAX_SAFE; omega)
@@ -2246,7 +2222,7 @@ theorem signCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg ctx sk addr
       js_straight_with [eval_withContext, eval_signInternalCore]
 
 theorem verifyCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg sig ctx pk : Bytes) (out : Bool)
-    (hm : msg.length ≤ 2 ^ 46)
+    (hm : msg.length ≤ 2 ^ 26)
     (hts : Generated.Core.verifyCore verifiedPrimitives p msg sig ctx pk = .ok out) :
     RunsTo distProgram distGlobals "verifyCore"
       [verifiedPrimsJS, encParams p, .bytes msg, .bytes sig, .bytes ctx, .bytes pk] (.bool out) := by
@@ -2262,7 +2238,7 @@ theorem verifyCore_runsTo (p : Parameters) (hpB : ParamsBounds p) (msg sig ctx p
     exact eval_gt_nat (by js_eval) (by js_eval) hlenSafe (by unfold MAX_SAFE; omega)
   · simp only [hgt, ↓reduceIte] at hts
     ts_step hts mPrime hwc
-    have hmPrime : mPrime.length ≤ 2 ^ 47 := by rw [withContext_len hwc]; omega
+    have hmPrime : mPrime.length ≤ 2 ^ 27 := by rw [withContext_len hwc]; omega
     refine exec_seq (exec_if_false ?_ exec_nil) ?_
     · rw [show false = decide (clen > 255) by simp [hgt]]
       exact eval_gt_nat (by js_eval) (by js_eval) hlenSafe (by unfold MAX_SAFE; omega)

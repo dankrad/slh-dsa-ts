@@ -132,9 +132,55 @@ function dumpFile(relPath, skipNames) {
   }
   return { consts, fns };
 }
+function dumpPrimitivesBridge(relPath) {
+  const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
+  const sf = ts.createSourceFile(relPath, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  const expectedFns = new Set([
+    'ensureCapacity', 'sha256Core', 'sha512Core', 'shake256Core',
+    'hmacSha256Core', 'hmacSha512Core', 'bytesEqualCore',
+  ]);
+  const expectedConsts = new Set([
+    'IO_BASE', 'PAGE_SIZE', 'MAX_IO_END',
+    'wasmModule', 'wasmInstance', 'wasmExports', 'memView', 'VERIFIED_PRIMITIVES',
+  ]);
+  const seenFns = new Set();
+  const consts = [];
+  let sawWasmImport = false;
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st)) {
+      if (ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === './primitives-wasm-bytes.js') {
+        sawWasmImport = true;
+      }
+      continue;
+    }
+    if (ts.isVariableStatement(st)) {
+      if (st.declarationList.declarations.length !== 1) fail(st, sf, 'top decl');
+      const d = st.declarationList.declarations[0];
+      if (!ts.isIdentifier(d.name) || !d.initializer) fail(d, sf, 'top decl');
+      if (!expectedConsts.has(d.name.text)) fail(d, sf, 'unexpected primitives const ' + d.name.text);
+      if (d.name.text === 'VERIFIED_PRIMITIVES') {
+        consts.push({ name: d.name.text, init: dumpExpr(d.initializer, sf) });
+      }
+      continue;
+    }
+    if (ts.isFunctionDeclaration(st)) {
+      if (!st.name || !st.body) fail(st, sf, 'fn decl');
+      if (!expectedFns.has(st.name.text)) fail(st, sf, 'unexpected primitives fn ' + st.name.text);
+      seenFns.add(st.name.text);
+      continue;
+    }
+    fail(st, sf, 'top stmt ' + ts.SyntaxKind[st.kind]);
+  }
+  if (!sawWasmImport) throw new Error(relPath + ': missing import from ./primitives-wasm-bytes.js');
+  for (const fn of expectedFns) {
+    if (!seenFns.has(fn)) throw new Error(relPath + ': missing Wasm host wrapper ' + fn);
+  }
+  if (consts.length !== 1) throw new Error(relPath + ': missing VERIFIED_PRIMITIVES');
+  return { consts, fns: [] };
+}
 function generateLean() {
   const p = dumpFile('dist/params.js', PARAMS_SKIP);
-  const pr = dumpFile('dist/primitives.js', new Set());
+  const pr = dumpPrimitivesBridge('dist/primitives.js');
   const c = dumpFile('dist/core.js', new Set());
   const allConsts = [...p.consts, ...pr.consts, ...c.consts];
   const allFns = [...p.fns, ...pr.fns, ...c.fns];
