@@ -15,6 +15,9 @@ name = "Wasm"
 name = "CoreJS"
 
 [[lean_lib]]
+name = "PublicJS"
+
+[[lean_lib]]
 name = "Generated"
 
 [[lean_lib]]

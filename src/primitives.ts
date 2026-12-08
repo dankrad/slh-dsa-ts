@@ -3,7 +3,7 @@
  * and FIPS 202 (SHAKE256) primitives backed by Lean-verified WebAssembly.
  */
 
-import { PRIMITIVES_WASM_BYTES } from './primitives-wasm-bytes.js';
+import { SLH_DSA_WASM_BYTES } from './slh-dsa-wasm-bytes.js';
 
 export interface Primitives {
   readonly sha256: (data: Uint8Array) => Uint8Array;
@@ -40,7 +40,7 @@ const IO_BASE = 65536;
 const PAGE_SIZE = 65536;
 const MAX_IO_END = 0x7fff0000;
 
-const wasmModule = new WebAssembly.Module(PRIMITIVES_WASM_BYTES);
+const wasmModule = new WebAssembly.Module(SLH_DSA_WASM_BYTES);
 const wasmInstance = new WebAssembly.Instance(wasmModule);
 const wasmExports = wasmInstance.exports as unknown as PrimitivesWasmExports;
 let memView = new Uint8Array(wasmExports.memory.buffer);

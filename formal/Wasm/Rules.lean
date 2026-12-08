@@ -1868,6 +1868,168 @@ theorem steps_storeBE64 {mod ptrLoc valLoc ptr stk locs mem w}
           | 4 => exact e4 | 5 => exact e5 | 6 => exact e6 | 7 => exact e7)
     simpa using hrb
 
+/-! ## 10. Module Prefix Extension, `memory.copy`, and `i64.sub` Rules -/
+
+private theorem eval_mod_extend_all {m1 m2 : Module}
+    (hExt : ∀ (idx : Nat) fn, m1.funcs[idx]? = some fn → m2.funcs[idx]? = some fn) :
+    ∀ fuel,
+      (∀ i st r, evalInstr m1 fuel i st = .ok r → evalInstr m2 fuel i st = .ok r) ∧
+      (∀ b st r, evalLoop m1 fuel b st = .ok r → evalLoop m2 fuel b st = .ok r) ∧
+      (∀ is st r, evalInstrs m1 fuel is st = .ok r → evalInstrs m2 fuel is st = .ok r) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    refine ⟨?_, ?_, ?_⟩
+    · intro i st r h; simp [evalInstr] at h
+    · intro b st r h; simp [evalLoop] at h
+    · intro is st r h; simp [evalInstrs] at h
+  | succ f ih =>
+    obtain ⟨ihI, ihL, ihIs⟩ := ih
+    refine ⟨?_, ?_, ?_⟩
+    · intro i st r h
+      cases i with
+      | block body =>
+        simp only [evalInstr, bind, Except.bind] at h ⊢
+        cases h1 : evalInstrs m1 f body st with
+        | error e => rw [h1] at h; cases h
+        | ok res => rw [h1] at h; rw [ihIs body st res h1]; exact h
+      | loop body =>
+        simp only [evalInstr] at h ⊢
+        exact ihL body st r h
+      | ifElse tb eb =>
+        simp only [evalInstr, bind, Except.bind] at h ⊢
+        cases hp : popI32 st.stack with
+        | error e => rw [hp] at h; cases h
+        | ok cv =>
+          rw [hp] at h; dsimp only at h ⊢
+          cases h1 : evalInstrs m1 f (if (cv.1 != 0#32) = true then tb else eb) { st with stack := cv.2 } with
+          | error e => rw [h1] at h; cases h
+          | ok res => rw [h1] at h; rw [ihIs _ _ res h1]; exact h
+      | call fIdx =>
+        simp only [evalInstr, bind, Except.bind] at h ⊢
+        cases hf : m1.funcs[fIdx]? with
+        | none => rw [hf] at h; cases h
+        | some fn =>
+          rw [hf] at h
+          rw [hExt fIdx fn hf]
+          dsimp only at h ⊢
+          cases hp : popN fn.params.length st.stack with
+          | error e => rw [hp] at h; cases h
+          | ok ar =>
+            rw [hp] at h; dsimp only at h ⊢
+            split at h
+            · cases h
+            · rename_i hchk
+              simp only [hchk]
+              cases h1 : evalInstrs m1 f fn.body { stack := [], locals := (ar.1 ++ fn.locals.map defaultVal).toArray, mem := st.mem } with
+              | error e => rw [h1] at h; cases h
+              | ok res => rw [h1] at h; rw [ihIs _ _ res h1]; exact h
+      | _ => exact h
+    · intro b st r h
+      simp only [evalLoop, bind, Except.bind] at h ⊢
+      cases h1 : evalInstrs m1 f b st with
+      | error e => rw [h1] at h; cases h
+      | ok res =>
+        rw [h1] at h; rw [ihIs b st res h1]
+        rcases res with ⟨out, st1, tr1⟩
+        cases out with
+        | branch d =>
+          cases d with
+          | zero =>
+            dsimp only at h ⊢
+            cases h2 : evalLoop m1 f b st1 with
+            | error e => rw [h2] at h; cases h
+            | ok res2 => rw [h2] at h; rw [ihL b st1 res2 h2]; exact h
+          | succ d => exact h
+        | _ => exact h
+    · intro is st r h
+      cases is with
+      | nil => exact h
+      | cons i is =>
+        simp only [evalInstrs, bind, Except.bind] at h ⊢
+        cases h1 : evalInstr m1 f i st with
+        | error e => rw [h1] at h; cases h
+        | ok res =>
+          rw [h1] at h; rw [ihI i st res h1]
+          rcases res with ⟨out, st1, tr1⟩
+          cases out with
+          | normal =>
+            dsimp only at h ⊢
+            cases h2 : evalInstrs m1 f is st1 with
+            | error e => rw [h2] at h; cases h
+            | ok res2 => rw [h2] at h; rw [ihIs is st1 res2 h2]; exact h
+          | _ => exact h
+
+theorem evalInstrs_mod_extend {m1 m2 : Module}
+    (hExt : ∀ (idx : Nat) fn, m1.funcs[idx]? = some fn → m2.funcs[idx]? = some fn)
+    {fuel is st r} (h : evalInstrs m1 fuel is st = .ok r) :
+    evalInstrs m2 fuel is st = .ok r :=
+  (eval_mod_extend_all hExt fuel).2.2 is st r h
+
+theorem steps_mod_extend {m1 m2 : Module}
+    (hExt : ∀ (idx : Nat) fn, m1.funcs[idx]? = some fn → m2.funcs[idx]? = some fn)
+    {st is out st' tr} (h : Steps m1 st is out st' tr) :
+    Steps m2 st is out st' tr := by
+  obtain ⟨fuel, hf⟩ := h
+  exact ⟨fuel, evalInstrs_mod_extend hExt hf⟩
+
+theorem evalExport_mod_extend {m1 m2 : Module}
+    (hExt : ∀ (idx : Nat) fn, m1.funcs[idx]? = some fn → m2.funcs[idx]? = some fn)
+    (hExp : ∀ name idx, lookupExport m1 name = some idx → lookupExport m2 name = some idx)
+    {fuel name args mem r} (h : evalExport m1 fuel name args mem = .ok r) :
+    evalExport m2 fuel name args mem = .ok r := by
+  unfold evalExport at h ⊢
+  cases hlu : lookupExport m1 name with
+  | none => rw [hlu] at h; cases h
+  | some fIdx =>
+    rw [hlu] at h; rw [hExp name fIdx hlu]
+    dsimp only at h ⊢
+    cases hfn : m1.funcs[fIdx]? with
+    | none => rw [hfn] at h; cases h
+    | some fn =>
+      rw [hfn] at h; rw [hExt fIdx fn hfn]
+      dsimp only at h ⊢
+      split at h
+      · cases h
+      · rename_i hchk
+        simp only [hchk, bind, Except.bind] at h ⊢
+        cases hi : evalInstrs m1 fuel fn.body { stack := [], locals := (args ++ fn.locals.map defaultVal).toArray, mem := mem } with
+        | error e => rw [hi] at h; cases h
+        | ok res =>
+          rw [hi] at h; rw [evalInstrs_mod_extend hExt hi]; exact h
+
+theorem memCopy_ok {m : Mem} {dst src len : Nat}
+    (hsrc : src + len ≤ m.size) (hdst : dst + len ≤ m.size) :
+    ∃ m', memCopy m dst src len = .ok m' ∧
+      m'.size = m.size ∧
+      MemEqOutside m m' dst (dst + len) ∧
+      readBytes m' dst len = readBytes m src len := by
+  let bs := readBytes m src len
+  have hlen : bs.length = len := by simp [bs, readBytes]
+  have hwp := writeBytes_props m dst bs (by omega)
+  refine ⟨writeBytes m dst bs, ?_, hwp.1, ?_, ?_⟩
+  · simp [memCopy, hsrc, hdst, bs]
+  · simpa [hlen] using hwp.2.1
+  · have hrb := readBytes_eq_of_memLoad8 hwp.2.2
+    simpa [hlen] using hrb
+
+theorem step_memoryCopy {mod dst src len stk locs mem mem' rest out st' tr}
+    (hc : memCopy mem dst.toNat src.toNat len.toNat = .ok mem')
+    (h : Steps mod { stack := stk, locals := locs, mem := mem' } rest out st' tr) :
+    Steps mod { stack := .i32 len :: .i32 src :: .i32 dst :: stk, locals := locs, mem := mem }
+      (.memoryCopy :: rest) out st' (.copy dst.toNat src.toNat len.toNat :: tr) := by
+  obtain ⟨f, hf⟩ := h
+  refine ⟨f + 2, ?_⟩
+  simp [evalInstrs, evalInstr, popI32, hc, bind, Except.bind, evalInstrs_mono (Nat.le_succ f) hf]
+
+theorem step_i64Sub {mod a b stk locs mem rest out st' tr}
+    (h : Steps mod { stack := .i64 (a - b) :: stk, locals := locs, mem := mem } rest out st' tr) :
+    Steps mod { stack := .i64 b :: .i64 a :: stk, locals := locs, mem := mem } (.i64Sub :: rest) out st' tr := by
+  obtain ⟨f, hf⟩ := h
+  refine ⟨f + 2, ?_⟩
+  simp [evalInstrs, evalInstr, popI64, bind, Except.bind, evalInstrs_mono (Nat.le_succ f) hf]
+
+
 /-! ## 7. Keccak Little-Endian Byte <-> 64-bit Lane Lemmas -/
 
 theorem memLoad8_of_memLoad64LE {m : Mem} {base k : Nat} {lane : BitVec 64}

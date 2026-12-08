@@ -6,11 +6,14 @@ import Proofs.Wots
 import Proofs.Xmss
 import Proofs.Fors
 import Proofs.SpecRoundTrip
+import Wasm.CodecProof
 import Wasm.ProofPrimitives
+import Wasm.ProofSlhDsa
 import Proofs.Primitives
 import Proofs.VerifiedCore
 import Proofs.SlhDsa
 import CoreJS.WasmHostBridge
 import CoreJS.BridgeCore
 import Proofs.DistVerified
+import Proofs.PublicDistVerified
 import Proofs.AxiomAudit

@@ -148,7 +148,7 @@ function dumpPrimitivesBridge(relPath) {
   let sawWasmImport = false;
   for (const st of sf.statements) {
     if (ts.isImportDeclaration(st)) {
-      if (ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === './primitives-wasm-bytes.js') {
+      if (ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === './slh-dsa-wasm-bytes.js') {
         sawWasmImport = true;
       }
       continue;
@@ -171,7 +171,7 @@ function dumpPrimitivesBridge(relPath) {
     }
     fail(st, sf, 'top stmt ' + ts.SyntaxKind[st.kind]);
   }
-  if (!sawWasmImport) throw new Error(relPath + ': missing import from ./primitives-wasm-bytes.js');
+  if (!sawWasmImport) throw new Error(relPath + ': missing import from ./slh-dsa-wasm-bytes.js');
   for (const fn of expectedFns) {
     if (!seenFns.has(fn)) throw new Error(relPath + ': missing Wasm host wrapper ' + fn);
   }

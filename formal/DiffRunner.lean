@@ -1,15 +1,26 @@
 import CoreJS.Eval
 import Generated.DistAst
+import PublicJS.Eval
+import Generated.PublicDistAst
+import Wasm.SlhDsaModule
+import Wasm.Encode
 
 /-!
-# CoreJS vs. Node/V8 Differential Test Runner
+# CoreJS & PublicJS/Wasm vs. Node/V8 Differential Test Runner
 
-Executes compiled `dist/*.js` AST (`Generated.DistAst.distProgram`) through Lean's
-`CoreJS.evalConsts` and `CoreJS.evalCall`, printing deterministic hex/JSON outputs
-to stdout for byte-for-byte comparison with live Node/V8 execution of `dist/*.js`.
+Executes:
+1. Compiled `dist/{params,primitives,core}.js` AST (`Generated.DistAst.distProgram`) through
+   Lean's `CoreJS` interpreter, and
+2. Compiled `dist/{params,index}.js` AST (`Generated.PublicDistAst.publicDistProgram`) +
+   encoded `slhDsaModule` Wasm bytes through Lean's stateful `PublicJS` + `Wasm.Decode` +
+   `Wasm.Eval` interpreter (covering boot, binary decoding, `getParameters`, all validation/error
+   paths, `streamMessage`, and decoded-Wasm `slh_prfmsg_*` / `slh_hmsg_*` / `slh_zero_scratch`
+   exports),
+printing deterministic hex/JSON outputs to stdout for byte-for-byte comparison with live
+Node/V8 execution.
 -/
 
-open CoreJS Generated.DistAst
+open CoreJS Generated.DistAst PublicJS Generated.PublicDistAst Wasm.SlhDsaModule
 
 private def hexChar (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + (n - 10))
@@ -38,6 +49,35 @@ private def evalHex (globals : Env) (fuel : Nat) (fn : String) (args : List JSVa
   | .ok _ => pure "<other>"
   | .error e => throw (IO.userError s!"CoreJS error in {fn}: {repr e}")
 
+private def pRun (genv : PEnv) (fuel : Nat) (fn : String) (args : List PVal) (st : PubState) :
+    IO PExprRes := do
+  match evalPCall publicDistProgram genv fuel fn args st with
+  | .ok res => pure res
+  | .error e => throw (IO.userError s!"PublicJS error in {fn}: {repr e}")
+
+private def pFormatRes : PExprRes → String × PubState
+  | .val (.bytes bs) st => (bytesToHex bs, st)
+  | .val (.bool b) st => (if b then "true" else "false", st)
+  | .val (.str s) st => (s, st)
+  | .val .undef st => ("undefined", st)
+  | .val _ st => ("<other>", st)
+  | .thrown .typeError msg st => ("TypeError:" ++ msg, st)
+  | .thrown .rangeError msg st => ("RangeError:" ++ msg, st)
+
+private def writeMemAt (mem : Wasm.Mem) (addr : Nat) (bs : List (BitVec 8)) : Wasm.Mem :=
+  bs.foldl (fun (acc : Wasm.Mem × Nat) b =>
+    let (m, i) := acc
+    if h : i < m.size then (m.set i b h, i + 1) else (m, i + 1)) (mem, addr) |>.1
+
+private def readMemRange (mem : Wasm.Mem) (addr len : Nat) : List (BitVec 8) :=
+  (List.range len).map fun i => mem[addr + i]?.getD 0#8
+
+private def runWasmExport (mod : Wasm.Module) (fuel : Nat) (name : String) (args : List Wasm.Val)
+    (mem : Wasm.Mem) : IO (List Wasm.Val × Wasm.Mem) := do
+  match Wasm.evalExport mod fuel name args mem with
+  | .ok (res, mem', _) => pure (res, mem')
+  | .error e => throw (IO.userError s!"Wasm export {name} failed: {repr e}")
+
 def main : IO Unit := do
   let fuel := 2000000
   let globals ← match evalConsts distProgram 10000 with
@@ -55,7 +95,7 @@ def main : IO Unit := do
   let pSha256 ← match envLookup globals "SLH_DSA_SHA2_256F" with
     | some v => pure v
     | none => throw (IO.userError "SLH_DSA_SHA2_256F missing")
-  -- 1. All 12 parameter sets
+  -- 1. All 12 parameter sets (CoreJS)
   for pname in ["SLH_DSA_SHA2_128S", "SLH_DSA_SHA2_128F", "SLH_DSA_SHA2_192S", "SLH_DSA_SHA2_192F",
                 "SLH_DSA_SHA2_256S", "SLH_DSA_SHA2_256F", "SLH_DSA_SHAKE_128S", "SLH_DSA_SHAKE_128F",
                 "SLH_DSA_SHAKE_192S", "SLH_DSA_SHAKE_192F", "SLH_DSA_SHAKE_256S", "SLH_DSA_SHAKE_256F"] do
@@ -122,3 +162,122 @@ def main : IO Unit := do
   IO.println s!"verifyCore:badCtx={← evalHex globals fuel "verifyCore" [prims, pSha2, msg16, msg16, JSVal.bytes (mkBytes 256 1), JSVal.bytes (mkBytes 32 2)]}"
   IO.println s!"verifyInternal:badLen={← evalHex globals fuel "verifyInternalCore" [prims, pSha2, msg16, msg16, JSVal.bytes (mkBytes 32 2)]}"
 
+  -- 5. Stateful PublicJS + decoded-Wasm differential suite (dist/params.js + dist/index.js)
+  let wasmBytes : List (BitVec 8) :=
+    (Wasm.Encode.encodeModule Wasm.SlhDsaModule.slhDsaModule).map UInt8.toBitVec
+  let (pGenv, st0) ← match bootPublicProgram publicDistProgram 10000 wasmBytes [] with
+    | .ok pair => pure pair
+    | .error e => throw (IO.userError s!"bootPublicProgram failed: {repr e}")
+  let decodedMod ← match st0.wasmMod with
+    | some m => pure m
+    | none => throw (IO.userError "bootPublicProgram did not decode Wasm module")
+  IO.println s!"pub:wasm:funcs={decodedMod.funcs.length},exports={decodedMod.exports.length},mem={st0.wasmMem.size}"
+  let mut st := st0
+  let pFuel := 100000
+  -- 5a. getParameters for all 12 parameter sets + unknown parameter RangeError
+  for pname in ["SLH-DSA-SHA2-128s", "SLH-DSA-SHA2-128f", "SLH-DSA-SHA2-192s", "SLH-DSA-SHA2-192f",
+                "SLH-DSA-SHA2-256s", "SLH-DSA-SHA2-256f", "SLH-DSA-SHAKE-128s", "SLH-DSA-SHAKE-128f",
+                "SLH-DSA-SHAKE-192s", "SLH-DSA-SHAKE-192f", "SLH-DSA-SHAKE-256s", "SLH-DSA-SHAKE-256f"] do
+    let r ← pRun pGenv pFuel "getParameters" [.str pname] st
+    match r with
+    | .val (.obj fvs) st' =>
+        st := st'
+        let getN (k : String) : String := match pObjGet fvs k with
+          | some (.num f) => match Float64.toIntExact f with | some z => s!"{z}" | none => "?"
+          | _ => "?"
+        IO.println s!"pub:param:{pname}={getN "n"},{getN "h"},{getN "d"},{getN "hp"},{getN "secretKeyBytes"},{getN "publicKeyBytes"},{getN "signatureBytes"}"
+    | _ => throw (IO.userError s!"pub:param:{pname} unexpected result")
+  let (sUnk, st') := pFormatRes (← pRun pGenv pFuel "getParameters" [.str "SLH-DSA-UNKNOWN"] st)
+  st := st'
+  IO.println s!"pub:getParameters:unknown={sUnk}"
+
+  -- 5b. Validation, error, and rejection paths through PublicJS
+  let msgShort := mkBytes 37 55
+  let ctxSample := mkBytes 19 66
+  let skDummy := mkBytes 64 12
+  let pkDummy := mkBytes 32 13
+  let sigDummy := mkBytes 17088 14
+
+  let (sKgBadSeed, st') := pFormatRes (← pRun pGenv pFuel "keygenInternal"
+    [.str "SLH-DSA-SHA2-128f", .bytes (mkBytes 15 1), .bytes (mkBytes 16 2), .bytes (mkBytes 16 3)] st)
+  st := st'
+  IO.println s!"pub:keygenInternal:badSeed={sKgBadSeed}"
+
+  let (sSignBadCtx, st') := pFormatRes (← pRun pGenv pFuel "sign"
+    [.str "SLH-DSA-SHA2-128f", .bytes msgShort, .bytes skDummy, .obj [("context", .bytes (mkBytes 256 1))]] st)
+  st := st'
+  IO.println s!"pub:sign:badCtx={sSignBadCtx}"
+
+  let (sSignBadSk, st') := pFormatRes (← pRun pGenv pFuel "sign"
+    [.str "SLH-DSA-SHA2-128f", .bytes msgShort, .bytes (mkBytes 32 1), .obj []] st)
+  st := st'
+  IO.println s!"pub:sign:badSk={sSignBadSk}"
+
+  let (sSignBadType, st') := pFormatRes (← pRun pGenv pFuel "sign"
+    [.str "SLH-DSA-SHA2-128f", pNumOfNat 42, .bytes skDummy, .obj []] st)
+  st := st'
+  IO.println s!"pub:sign:badType={sSignBadType}"
+
+  let (sVerBadLen, st') := pFormatRes (← pRun pGenv pFuel "verifyInternal"
+    [.str "SLH-DSA-SHA2-128f", .bytes msgShort, .bytes (mkBytes 100 1), .bytes pkDummy] st)
+  st := st'
+  IO.println s!"pub:verifyInternal:badLen={sVerBadLen}"
+
+  let (sVerBadCtx, st') := pFormatRes (← pRun pGenv pFuel "verify"
+    [.str "SLH-DSA-SHA2-128f", .bytes msgShort, .bytes sigDummy, .bytes pkDummy, .bytes (mkBytes 256 1)] st)
+  st := st'
+  IO.println s!"pub:verify:badCtx={sVerBadCtx}"
+
+  let (sVerBadType, st') := pFormatRes (← pRun pGenv pFuel "verify"
+    [.str "SLH-DSA-SHA2-128f", pNumOfNat 42, .bytes sigDummy, .bytes pkDummy, .bytes ctxSample] st)
+  st := st'
+  IO.println s!"pub:verify:badType={sVerBadType}"
+
+  -- 5c. Decoded-Wasm streaming PRFmsg + Hmsg + PublicJS streamMessage + slh_zero_scratch
+  let chunk1 := mkBytes 200 88
+  let chunk2 := mkBytes 150 99
+  let fullMsg := chunk1 ++ chunk2
+  let cases : List (String × Nat × Nat × Nat × Nat) := [
+    ("sha2-128f-raw",  1, 16, 34, 0),
+    ("sha2-128f-ctx",  1, 16, 34, 1),
+    ("sha2-256f-ctx",  5, 32, 49, 1),
+    ("shake-128f-ctx", 7, 16, 34, 1)
+  ]
+  for (label, pid, n, mLen, useCtx) in cases do
+    let sk := mkBytes (4 * n) (20 + pid)
+    let rand := mkBytes n (40 + pid)
+    let ctx := if useCtx == 1 then ctxSample else []
+    let mut mem := writeMemAt st.wasmMem IO_SK sk
+    mem := writeMemAt mem IO_RAND rand
+    mem := writeMemAt mem IO_CTX ctx
+    -- PRFmsg via two explicit slh_stream_update chunks (200B + 150B spanning 64/128/136B blocks)
+    let (_, mem1) ← runWasmExport decodedMod pFuel "slh_prfmsg_init"
+      [.i32 (BitVec.ofNat 32 pid), .i32 (BitVec.ofNat 32 IO_SK), .i32 (BitVec.ofNat 32 IO_RAND),
+       .i32 (BitVec.ofNat 32 IO_CTX), .i32 (BitVec.ofNat 32 ctx.length), .i32 (BitVec.ofNat 32 useCtx)] mem
+    let mem1a := writeMemAt mem1 IO_CHUNK chunk1
+    let (_, mem1b) ← runWasmExport decodedMod pFuel "slh_stream_update"
+      [.i32 (BitVec.ofNat 32 pid), .i32 (BitVec.ofNat 32 IO_CHUNK), .i32 (BitVec.ofNat 32 chunk1.length)] mem1a
+    let mem1c := writeMemAt mem1b IO_CHUNK chunk2
+    let (_, mem1d) ← runWasmExport decodedMod pFuel "slh_stream_update"
+      [.i32 (BitVec.ofNat 32 pid), .i32 (BitVec.ofNat 32 IO_CHUNK), .i32 (BitVec.ofNat 32 chunk2.length)] mem1c
+    let (_, mem2) ← runWasmExport decodedMod pFuel "slh_prfmsg_final"
+      [.i32 (BitVec.ofNat 32 pid)] mem1d
+    let rBytes := readMemRange mem2 ADDR_SLH_R n
+    -- Hmsg using saved R and PublicJS streamMessage on the full 350B message
+    let (_, mem3) ← runWasmExport decodedMod pFuel "slh_hmsg_init"
+      [.i32 (BitVec.ofNat 32 pid), .i32 0#32, .i32 (BitVec.ofNat 32 IO_SK),
+       .i32 (BitVec.ofNat 32 IO_CTX), .i32 (BitVec.ofNat 32 ctx.length),
+       .i32 (BitVec.ofNat 32 useCtx), .i32 1#32] mem2
+    let stStream := { st with wasmMem := mem3 }
+    let (_, stAfterStream) := pFormatRes (← pRun pGenv pFuel "streamMessage" [pNumOfNat pid, .bytes fullMsg] stStream)
+    let (_, mem4) ← runWasmExport decodedMod pFuel "slh_hmsg_final"
+      [.i32 (BitVec.ofNat 32 pid)] stAfterStream.wasmMem
+    let digBytes := readMemRange mem4 ADDR_SLH_DIGEST mLen
+    -- Zero scratch and confirm both R and DIGEST are wiped to all zeros
+    let (_, mem5) ← runWasmExport decodedMod pFuel "slh_zero_scratch" [] mem4
+    let rWiped := (readMemRange mem5 ADDR_SLH_R n).all (· == 0#8)
+    let digWiped := (readMemRange mem5 ADDR_SLH_DIGEST mLen).all (· == 0#8)
+    st := { stAfterStream with wasmMem := mem5 }
+    IO.println s!"pub:stream:{label}:R={bytesToHex rBytes}"
+    IO.println s!"pub:stream:{label}:Hmsg={bytesToHex digBytes}"
+    IO.println s!"pub:stream:{label}:wiped={rWiped && digWiped}"

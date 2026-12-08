@@ -31,10 +31,11 @@ inductive Instr where
   | i32Store8 (offset : Nat := 0)
   | i64Store (offset : Nat := 0)
   | memoryFill
+  | memoryCopy
   | i32Add | i32Sub | i32Mul | i32DivU | i32RemU
   | i32And | i32Or | i32Xor | i32Shl | i32ShrU | i32Rotr
   | i32Eqz | i32Eq | i32Ne | i32LtU | i32LeU | i32GtU | i32GeU
-  | i64Add | i64And | i64Or | i64Xor | i64Shl | i64ShrU | i64Rotl | i64Rotr
+  | i64Add | i64Sub | i64And | i64Or | i64Xor | i64Shl | i64ShrU | i64Rotl | i64Rotr
   | i32WrapI64 | i64ExtendI32U
   | drop
   | block (body : List Instr)

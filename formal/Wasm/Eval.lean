@@ -22,6 +22,7 @@ inductive WasmLeak where
   | load (addr width : Nat)
   | store (addr width : Nat)
   | fill (dst len : Nat)
+  | copy (dst src len : Nat)
   deriving Repr, DecidableEq, BEq
 
 inductive WasmError where
@@ -127,6 +128,11 @@ def writeBytes (m : Mem) (dst : Nat) : List (BitVec 8) → Mem
 def readBytes (m : Mem) (src len : Nat) : List (BitVec 8) :=
   (List.range len).map fun i => if h : src + i < m.size then m[src + i]'h else 0
 
+def memCopy (m : Mem) (dst src len : Nat) : WasmM Mem :=
+  if src + len ≤ m.size ∧ dst + len ≤ m.size then
+    .ok (writeBytes m dst (readBytes m src len))
+  else .error (.outOfBounds dst len m.size)
+
 def initMem (mod : Module) (pages : Nat := mod.minPages) : Mem :=
   let base := Array.replicate (pages * 65536) (0#8)
   mod.data.foldl (fun m seg => writeBytes m seg.offset seg.bytes) base
@@ -225,6 +231,12 @@ def evalInstr (mod : Module) : Nat → Instr → State → WasmM (Outcome × Sta
       let (dst, rest) ← popI32 s2
       let mem' ← memFill st.mem dst.toNat (val.truncate 8) len.toNat
       .ok (.normal, { st with stack := rest, mem := mem' }, [.fill dst.toNat len.toNat])
+    | .memoryCopy => do
+      let (len, s1) ← popI32 st.stack
+      let (src, s2) ← popI32 s1
+      let (dst, rest) ← popI32 s2
+      let mem' ← memCopy st.mem dst.toNat src.toNat len.toNat
+      .ok (.normal, { st with stack := rest, mem := mem' }, [.copy dst.toNat src.toNat len.toNat])
     | .i32Add => do let (b, s1) ← popI32 st.stack; let (a, rest) ← popI32 s1; .ok (.normal, { st with stack := .i32 (a + b) :: rest }, [])
     | .i32Sub => do let (b, s1) ← popI32 st.stack; let (a, rest) ← popI32 s1; .ok (.normal, { st with stack := .i32 (a - b) :: rest }, [])
     | .i32Mul => do let (b, s1) ← popI32 st.stack; let (a, rest) ← popI32 s1; .ok (.normal, { st with stack := .i32 (a * b) :: rest }, [])
@@ -248,6 +260,7 @@ def evalInstr (mod : Module) : Nat → Instr → State → WasmM (Outcome × Sta
     | .i32GtU => do let (b, s1) ← popI32 st.stack; let (a, rest) ← popI32 s1; .ok (.normal, { st with stack := .i32 (if a.toNat > b.toNat then 1#32 else 0#32) :: rest }, [])
     | .i32GeU => do let (b, s1) ← popI32 st.stack; let (a, rest) ← popI32 s1; .ok (.normal, { st with stack := .i32 (if a.toNat ≥ b.toNat then 1#32 else 0#32) :: rest }, [])
     | .i64Add  => do let (b, s1) ← popI64 st.stack; let (a, rest) ← popI64 s1; .ok (.normal, { st with stack := .i64 (a + b) :: rest }, [])
+    | .i64Sub  => do let (b, s1) ← popI64 st.stack; let (a, rest) ← popI64 s1; .ok (.normal, { st with stack := .i64 (a - b) :: rest }, [])
     | .i64And  => do let (b, s1) ← popI64 st.stack; let (a, rest) ← popI64 s1; .ok (.normal, { st with stack := .i64 (a &&& b) :: rest }, [])
     | .i64Or   => do let (b, s1) ← popI64 st.stack; let (a, rest) ← popI64 s1; .ok (.normal, { st with stack := .i64 (a ||| b) :: rest }, [])
     | .i64Xor  => do let (b, s1) ← popI64 st.stack; let (a, rest) ← popI64 s1; .ok (.normal, { st with stack := .i64 (a ^^^ b) :: rest }, [])

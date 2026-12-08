@@ -62,13 +62,14 @@ def encInstr : Instr → Bytes
   | .i32Store8 off => [0x3A, 0x00] ++ uleb128 off
   | .i64Store off  => [0x37, 0x00] ++ uleb128 off
   | .memoryFill    => [0xFC, 0x0B, 0x00]
+  | .memoryCopy    => [0xFC, 0x0A, 0x00, 0x00]
   | .i32Add  => [0x6A] | .i32Sub => [0x6B] | .i32Mul => [0x6C]
   | .i32DivU => [0x6E] | .i32RemU => [0x70]
   | .i32And  => [0x71] | .i32Or  => [0x72] | .i32Xor => [0x73]
   | .i32Shl  => [0x74] | .i32ShrU => [0x76] | .i32Rotr => [0x78]
   | .i32Eqz  => [0x45] | .i32Eq  => [0x46] | .i32Ne  => [0x47]
   | .i32LtU  => [0x49] | .i32GtU => [0x4B] | .i32LeU => [0x4D] | .i32GeU => [0x4F]
-  | .i64Add  => [0x7C] | .i64And => [0x83] | .i64Or  => [0x84] | .i64Xor => [0x85]
+  | .i64Add  => [0x7C] | .i64Sub => [0x7D] | .i64And => [0x83] | .i64Or  => [0x84] | .i64Xor => [0x85]
   | .i64Shl  => [0x86] | .i64ShrU => [0x88] | .i64Rotl => [0x89] | .i64Rotr => [0x8A]
   | .i32WrapI64 => [0xA7] | .i64ExtendI32U => [0xAD]
   | .drop => [0x1A]
