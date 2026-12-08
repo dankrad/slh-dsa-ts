@@ -1,6 +1,6 @@
 /** FIPS 205 SLH-DSA public API backed by a Lean-verified constant-time WebAssembly module. */
 
-import { randomBytes } from 'node:crypto';
+import { randomFillSync } from 'node:crypto';
 import { getParameters, PARAMETER_NAMES, PARAMETERS } from './params.js';
 import type { HashFamily, Parameters, ParameterName } from './params.js';
 import { VERIFIED_PRIMITIVES } from './primitives.js';
@@ -147,7 +147,26 @@ export function keygenInternal(
 
 export function keygen(name: ParameterName): KeyPair {
   const p = getParameters(name);
-  return keygenInternal(name, randomBytes(p.n), randomBytes(p.n), randomBytes(p.n));
+  const pid = PARAMETER_IDS[name];
+  try {
+    randomFillSync(memView, IO_CHUNK, p.n);
+    randomFillSync(memView, IO_CHUNK + p.n, p.n);
+    randomFillSync(memView, IO_CHUNK + 2 * p.n, p.n);
+    wasmExports.slh_keygen_internal(
+      pid,
+      IO_CHUNK,
+      IO_CHUNK + p.n,
+      IO_CHUNK + 2 * p.n,
+      IO_SK,
+      IO_PK,
+    );
+    const secretKey = memView.slice(IO_SK, IO_SK + p.secretKeyBytes);
+    const publicKey = memView.slice(IO_PK, IO_PK + p.publicKeyBytes);
+    return { secretKey, publicKey };
+  } finally {
+    wasmExports.slh_zero_scratch();
+    memView.fill(0, IO_BASE, IO_END);
+  }
 }
 
 export function signInternal(
@@ -195,16 +214,23 @@ export function sign(
   if (context.length > 255) {
     throw new RangeError('context must contain at most 255 bytes');
   }
+  const isHedged = options.randomness === undefined;
   const randomness =
     options.randomness === 'deterministic'
       ? secretKey.subarray(2 * p.n, 3 * p.n)
-      : options.randomness === undefined
-        ? randomBytes(p.n)
+      : isHedged
+        ? EMPTY
         : options.randomness;
-  assertBytes(randomness, 'randomness', p.n);
+  if (!isHedged) {
+    assertBytes(randomness as Uint8Array, 'randomness', p.n);
+  }
   try {
     memView.set(secretKey, IO_SK);
-    memView.set(randomness, IO_RAND);
+    if (isHedged) {
+      randomFillSync(memView, IO_RAND, p.n);
+    } else {
+      memView.set(randomness as Uint8Array, IO_RAND);
+    }
     memView.set(context, IO_CTX);
     wasmExports.slh_prfmsg_init(pid, IO_SK, IO_RAND, IO_CTX, context.length, 1);
     streamMessage(pid, message);

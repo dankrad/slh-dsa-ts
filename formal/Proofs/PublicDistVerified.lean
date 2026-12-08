@@ -75,8 +75,9 @@ theorem publicDist_keygenInternal_verified
       PubStateOK { st with wasmMem := mem', leak := st.leak ++ keygenInternalTrace slhDsaWasmContract pid } :=
   keygenInternal_verified slhDsaWasmContract slhDsaWasmBitVecs pid hpid skSeed skPrf pkSeed h1 h2 h3 st hst
 
-/-- `keygen` in `dist/index.js` draws 3 × `n` bytes from `randomBytes`, matches
-`Spec.slhKeygenInternal`, and preserves `PubStateOK`. -/
+/-- `keygen` in `dist/index.js` fills 3 × `n` bytes directly into Wasm linear memory via
+`randomFillSync` (zero JS-heap seed allocation), matches `Spec.slhKeygenInternal`, and
+preserves `PubStateOK` (full scratch & I/O wipe). -/
 theorem publicDist_keygen_verified
     (pid : Nat) (hpid : pid < 12)
     (skSeed skPrf pkSeed : Spec.Bytes) (restRng : List (List (BitVec 8)))
@@ -233,6 +234,25 @@ theorem publicDist_verify_rejects_bad_inputs
   verify_rejects_bad_inputs slhDsaWasmBitVecs pid hpid vMsg vSig vPk vCtx
     hbad hPkS hSigS hCtxS hCtxNotUndef hNoMV st
 
+/-- Universal constant-time leakage for `keygen`: the Wasm trace depends only on `pid`,
+with ephemeral seeds written directly into Wasm linear memory via `randomFillSync` and wiped
+in `finally`. -/
+theorem publicDist_keygen_ct_universal (pid : Nat) (hpid : pid < 12) :
+    ∃ tr, ∀ (skSeed skPrf pkSeed : Spec.Bytes) (restRng : List (List (BitVec 8))) (st : PubState),
+      skSeed.length = (paramOfId pid).n →
+      skPrf.length = (paramOfId pid).n →
+      pkSeed.length = (paramOfId pid).n →
+      PubStateOK st →
+      st.rngTape = skSeed :: skPrf :: pkSeed :: restRng →
+      ∃ mem',
+        let kp := Spec.slhKeygenInternal (paramOfId pid) skSeed skPrf pkSeed
+        PRunsTo publicDistProgram (bootedGenv slhDsaWasmBitVecs) "keygen"
+          [.str (paramNameOfId pid)] st
+          (.val (.obj [("secretKey", .bytes kp.1), ("publicKey", .bytes kp.2)])
+            { st with wasmMem := mem', rngTape := restRng, leak := st.leak ++ tr }) ∧
+        PubStateOK { st with wasmMem := mem', rngTape := restRng, leak := st.leak ++ tr } :=
+  keygen_ct_universal slhDsaWasmContract slhDsaWasmBitVecs pid hpid
+
 /-- Universal constant-time leakage for `keygenInternal`: the Wasm trace depends only on `pid`. -/
 theorem publicDist_keygenInternal_ct_universal (pid : Nat) (hpid : pid < 12) :
     ∃ tr, ∀ (skSeed skPrf pkSeed : Spec.Bytes) (st : PubState),
@@ -321,7 +341,7 @@ theorem publicDist_roundtrip_internal_complete_verified
   publicDist_roundtrip_internal_complete slhDsaWasmContract pid hpid skSeed skPrf pkSeed msg optRand h1 h2 h3 hmsg hrand
 
 /-- End-to-end sequential round-trip completeness (`boot` -> `keygen` -> `sign` -> `verify`)
-over one persistent `PubState` (including `randomBytes` RNG tape) for all 12 parameter sets
+over one persistent `PubState` (including direct-to-Wasm `randomFillSync` RNG tape) for all 12 parameter sets
 and messages up to `MAX_SAFE` bytes. -/
 theorem publicDist_roundtrip_complete_verified
     (pid : Nat) (hpid : pid < 12)

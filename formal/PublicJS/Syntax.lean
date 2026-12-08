@@ -4,7 +4,7 @@
 Fail-closed 1-to-1 AST matching the compiled public API files `dist/params.js` and
 `dist/index.js`, including `try/finally`, `throw new TypeError/RangeError`,
 default parameter values, `instanceof Uint8Array`, template strings,
-`WebAssembly.{Module,Instance}`, `Uint8Array` views, and `randomBytes`.
+`WebAssembly.{Module,Instance}`, `Uint8Array` views, and `randomFillSync`.
 -/
 
 namespace PublicJS

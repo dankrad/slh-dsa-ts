@@ -16,7 +16,7 @@ Directly evaluates the 1-to-1 AST extracted from the compiled public API
 - `try / finally` exception and return-value propagation per ECMA-262 §14.15.3
 - `throw new TypeError / RangeError`
 - Default parameter evaluation (`options = {}`, `context = EMPTY`)
-- Abstract `randomBytes(n)` cryptographic RNG tape
+- Abstract `randomFillSync(memView, off, n)` direct-to-Wasm-memory cryptographic RNG tape
 - Cumulative `WasmLeak` constant-time leakage trace
 -/
 
@@ -299,14 +299,18 @@ def evalPExpr (prog : PProgram) (genv : PEnv) : Nat → PEnv → PubState → PE
         | .inl (vs, st1) =>
             match fn, vs with
             | "String", [v] => .ok (.val (.str (pvalToString v)) st1)
-            | "randomBytes", [.num f] => do
-                let n ← pAsSafeNat f
+            | "randomFillSync", [.memView, .num foff, .num flen] => do
+                let off ← pAsSafeNat foff
+                let n ← pAsSafeNat flen
                 match st1.rngTape with
                 | bs :: rest =>
                     if bs.length == n then
-                      .ok (.val (.bytes bs) { st1 with rngTape := rest })
-                    else .error (.rngError "randomBytes length mismatch")
-                | [] => .error (.rngError "randomBytes tape exhausted")
+                      if off + n ≤ st1.wasmMem.size then
+                        let m' := Wasm.writeBytes st1.wasmMem off bs
+                        .ok (.val .memView { st1 with wasmMem := m', rngTape := rest })
+                      else .error (.rangeError "randomFillSync out of bounds")
+                    else .error (.rngError "randomFillSync length mismatch")
+                | [] => .error (.rngError "randomFillSync tape exhausted")
             | _, _ => evalPCall prog genv fuel fn vs st1
     | .mcall obj method args => do
         match ← evalPExpr prog genv fuel env st obj with

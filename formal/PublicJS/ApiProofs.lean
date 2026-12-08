@@ -206,24 +206,25 @@ theorem peval_call_String {prog genv env st e v st1}
   rw [evalPExpr_mono (Nat.le_succ f) hf]; dsimp only
   simp [evalPExprs]
 
-theorem peval_call_randomBytes {prog genv env st e n bs rest st1}
-    (he : PEvalTo prog genv env st e (.val (pNumOfNat n) st1))
-    (hn : n ≤ MAX_SAFE)
+theorem peval_call_randomFillSync {prog genv env st mvExpr offExpr lenExpr off n bs rest st1}
+    (hargs : ∃ f, evalPExprs prog genv f env st [mvExpr, offExpr, lenExpr] =
+      .ok (.inl ([.memView, pNumOfNat off, pNumOfNat n], st1)))
+    (hoff : off ≤ MAX_SAFE) (hn : n ≤ MAX_SAFE)
     (htape : st1.rngTape = bs :: rest)
-    (hlen : bs.length = n) :
-    PEvalTo prog genv env st (.call "randomBytes" [e])
-      (.val (.bytes bs) { st1 with rngTape := rest }) := by
-  rcases he with ⟨f, hf⟩
-  refine ⟨f + 3, ?_⟩
+    (hlen : bs.length = n)
+    (hfit : off + n ≤ st1.wasmMem.size) :
+    PEvalTo prog genv env st (.call "randomFillSync" [mvExpr, offExpr, lenExpr])
+      (.val .memView { st1 with wasmMem := Wasm.writeBytes st1.wasmMem off bs, rngTape := rest }) := by
+  rcases hargs with ⟨f, hf⟩
+  refine ⟨f + 1, ?_⟩
   rw [evalPExpr]; dsimp only [bind, Except.bind]
-  rw [evalPExprs]; dsimp only [bind, Except.bind]
-  rw [evalPExpr_mono (Nat.le_succ f) hf]; dsimp only
-  simp only [evalPExprs, pNumOfNat]
-  rw [pAsSafeNat_pNumOfNat hn, htape]
-  simp [hlen]
+  rw [hf]; simp only [pNumOfNat]
+  rw [pAsSafeNat_pNumOfNat hoff]; dsimp only
+  rw [pAsSafeNat_pNumOfNat hn]; dsimp only
+  rw [htape]; simp [hlen, hfit]
 
 theorem peval_call_user {prog genv env st fn argExprs vs st1 res}
-    (hne1 : fn ≠ "String") (hne2 : fn ≠ "randomBytes")
+    (hne1 : fn ≠ "String") (hne2 : fn ≠ "randomFillSync")
     (hargs : ∃ f, evalPExprs prog genv f env st argExprs = .ok (.inl (vs, st1)))
     (hrun : PRunsTo prog genv fn vs st1 res) :
     PEvalTo prog genv env st (.call fn argExprs) res := by
@@ -2156,28 +2157,62 @@ theorem keygen_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
       PRunsTo publicDistProgram (bootedGenv wb) "keygen" [.str (paramNameOfId pid)] st
         (.val (.obj [("secretKey", .bytes kp.1), ("publicKey", .bytes kp.2)]) st') ∧
       PubStateOK st' := by
-  have ⟨_, hnHi, _⟩ := paramOfId_bounds hpid
+  rcases hst with ⟨hmod, hc, _, _, hsz⟩
+  have ⟨hnLo, hnHi, _⟩ := paramOfId_bounds hpid
   let p := paramOfId pid
   have hpn_eq : (paramOfId pid).n = p.n := rfl
   have hpsig_eq : (paramOfId pid).sigBytes = p.sigBytes := rfl
   have hnS : p.n ≤ MAX_SAFE := by simp [MAX_SAFE]; omega
-  let st1 : PubState := { st with rngTape := skPrf :: pkSeed :: restRng }
-  let st2 : PubState := { st with rngTape := pkSeed :: restRng }
-  let st3 : PubState := { st with rngTape := restRng }
-  have hst3 : PubStateOK st3 := hst
-  obtain ⟨mem', hkg, hok'⟩ := keygenInternal_verified C wb pid hpid skSeed skPrf pkSeed h1 h2 h3 st3 hst3
-  refine ⟨mem', ?_, hok'⟩
+  have h2nS : 2 * p.n ≤ MAX_SAFE := by simp [MAX_SAFE]; omega
+  have h4nS : 4 * p.n ≤ MAX_SAFE := by simp [MAX_SAFE]; omega
+  have hIC : IO_CHUNK ≤ MAX_SAFE := by simp [IO_CHUNK, MAX_SAFE]
+  have hIC1 : IO_CHUNK + p.n ≤ MAX_SAFE := by simp [IO_CHUNK, MAX_SAFE]; omega
+  have hIC2 : IO_CHUNK + 2 * p.n ≤ MAX_SAFE := by simp [IO_CHUNK, MAX_SAFE]; omega
+  have hISK : IO_SK ≤ MAX_SAFE := by simp [IO_SK, MAX_SAFE]
+  have hISK4 : IO_SK + 4 * p.n ≤ MAX_SAFE := by simp [IO_SK, MAX_SAFE]; omega
+  have hIPK : IO_PK ≤ MAX_SAFE := by simp [IO_PK, MAX_SAFE]
+  have hIPK2 : IO_PK + 2 * p.n ≤ MAX_SAFE := by simp [IO_PK, MAX_SAFE]; omega
+  have hfit1 : IO_CHUNK + skSeed.length ≤ st.wasmMem.size := by rw [hsz, h1]; simp [IO_CHUNK]; omega
+  let m1 := Wasm.writeBytes st.wasmMem IO_CHUNK skSeed
+  have hsz1 : m1.size = 4 * 65536 := (writeBytes_preserves_size hfit1).trans hsz
+  have hc1 : SlhConstantsOK m1 := writeBytes_preserves_slhConstantsOK hc (by decide) hfit1
+  have hfit2 : IO_CHUNK + p.n + skPrf.length ≤ m1.size := by rw [hsz1, h2]; simp [IO_CHUNK]; omega
+  let m2 := Wasm.writeBytes m1 (IO_CHUNK + p.n) skPrf
+  have hsz2 : m2.size = 4 * 65536 := (writeBytes_preserves_size hfit2).trans hsz1
+  have hc2 : SlhConstantsOK m2 := writeBytes_preserves_slhConstantsOK hc1 (by simp [FULL_SCRATCH_BASE, IO_CHUNK]; omega) hfit2
+  have hfit3 : IO_CHUNK + 2 * p.n + pkSeed.length ≤ m2.size := by rw [hsz2, h3]; simp [IO_CHUNK]; omega
+  let m3 := Wasm.writeBytes m2 (IO_CHUNK + 2 * p.n) pkSeed
+  have hsz3 : m3.size = 4 * 65536 := (writeBytes_preserves_size hfit3).trans hsz2
+  have hc3 : SlhConstantsOK m3 := writeBytes_preserves_slhConstantsOK hc2 (by simp [FULL_SCRATCH_BASE, IO_CHUNK]; omega) hfit3
+  have h1p : skSeed.length = p.n := h1
+  have h2p : skPrf.length = p.n := h2
+  have h3p : pkSeed.length = p.n := h3
+  have hrb1 : readBytes m3 IO_CHUNK p.n = skSeed := by
+    rw [readBytes_writeBytes_disjoint hfit3 (Or.inl (by omega)),
+        readBytes_writeBytes_disjoint hfit2 (Or.inl (by omega)),
+        ← h1p, writeBytes_readBytes_eq _ _ _ hfit1]
+  have hrb2 : readBytes m3 (IO_CHUNK + p.n) p.n = skPrf := by
+    rw [readBytes_writeBytes_disjoint hfit3 (Or.inl (by omega))]
+    have h := writeBytes_readBytes_eq m1 (IO_CHUNK + p.n) skPrf hfit2
+    rw [h2p] at h; exact h
+  have hrb3 : readBytes m3 (IO_CHUNK + 2 * p.n) p.n = pkSeed := by
+    have h := writeBytes_readBytes_eq m2 (IO_CHUNK + 2 * p.n) pkSeed hfit3
+    rw [h3p] at h; exact h
+  obtain ⟨m4, hkg, hc4, hsz4, hskOut, hpkOut⟩ :=
+    C.keygen_internal pid hpid m3 skSeed skPrf pkSeed hc3 hsz3 h1 h2 h3 hrb1 hrb2 hrb3
   let env0 := pEnvDecl (bootedGenv wb) "name" (.str (paramNameOfId pid))
   let env1 := pEnvDecl env0 "p" (paramObjVal pid)
-  have hpnAt : ∀ stX, PEvalTo publicDistProgram (bootedGenv wb) env1 stX (.prop (.var "p") "n") (.val (pNumOfNat p.n) stX) := by
-    intro stX
-    simpa [paramObjVal, paramObjFields_n] using
-      peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env1) (st := stX)
-        (field := "n") (peval_var (v := paramObjVal pid) rfl)
+  let env2 := pEnvDecl env1 "pid" (pNumOfNat pid)
+  let st4 : PubState := { st with wasmMem := m4, rngTape := restRng, leak := st.leak ++ C.keygenTrace pid }
+  obtain ⟨m5, hfin, hinv5⟩ := finallyWipe_verified C wb env2 st4 rfl rfl rfl rfl hmod hc4 hsz4
+  refine ⟨m5, ?_, ⟨hmod, hinv5⟩⟩
+  have hst5eq : ({ st4 with wasmMem := m5, leak := st4.leak ++ C.zeroScratchTrace } : PubState) =
+      { st with wasmMem := m5, rngTape := restRng, leak := st.leak ++ keygenInternalTrace C pid } := by
+    simp [st4, keygenInternalTrace, List.append_assoc]
   refine pruns_of_body (fn := fn_keygen) (env0 := env0) (st1 := st)
     (bodyRes := .ret (.obj [("secretKey", .bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).1),
                             ("publicKey", .bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).2)])
-      { st with wasmMem := mem', rngTape := restRng, leak := st.leak ++ keygenInternalTrace C pid }) ?_ ?_ ?_ ?_
+      { st with wasmMem := m5, rngTape := restRng, leak := st.leak ++ keygenInternalTrace C pid }) ?_ ?_ ?_ ?_
   · rfl
   · exact ⟨3, rfl⟩
   · unfold fn_keygen; dsimp only
@@ -2186,14 +2221,100 @@ theorem keygen_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
       exact peval_call_user (by decide) (by decide)
         (peval_exprs_cons (peval_var (v := .str (paramNameOfId pid)) rfl) peval_exprs_nil)
         (getParameters_valid wb st pid hpid)
+    apply peval_stmts_cons_next (env1 := env2) (st1 := st)
+    · apply pexec_decl
+      have hidx := peval_index_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env1) (st := st)
+        (peval_var (name := "PARAMETER_IDS") (v := .obj parameterIdsFields) rfl)
+        (peval_var (name := "name") (v := .str (paramNameOfId pid)) rfl)
+      simpa [parameterIds_get pid hpid] using hidx
     apply peval_stmts_cons_ret
-    apply pexec_ret
-    exact peval_call_user (by decide) (by decide)
-      (peval_exprs_cons (peval_var (v := .str (paramNameOfId pid)) rfl)
-        (peval_exprs_cons (peval_call_randomBytes (hpnAt st) hnS htape h1)
-          (peval_exprs_cons (peval_call_randomBytes (hpnAt st1) hnS rfl h2)
-            (peval_exprs_cons (peval_call_randomBytes (hpnAt st2) hnS rfl h3) peval_exprs_nil))))
-      hkg
+    apply pexec_tryFinally_ret (st1 := st4) (envFin2 := env2)
+      (st2 := { st with wasmMem := m5, rngTape := restRng, leak := st.leak ++ keygenInternalTrace C pid })
+    · let st1 : PubState := { st with wasmMem := m1, rngTape := skPrf :: pkSeed :: restRng }
+      let st2 : PubState := { st with wasmMem := m2, rngTape := pkSeed :: restRng }
+      let st3 : PubState := { st with wasmMem := m3, rngTape := restRng }
+      have hpnAt : ∀ stX, PEvalTo publicDistProgram (bootedGenv wb) env2 stX (.prop (.var "p") "n") (.val (pNumOfNat p.n) stX) := by
+        intro stX
+        simpa [paramObjVal, paramObjFields_n] using
+          peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env2) (st := stX)
+            (field := "n") (peval_var (v := paramObjVal pid) rfl)
+      have hOff1 : ∀ stX, PEvalTo publicDistProgram (bootedGenv wb) env2 stX
+          (.binop .add (.var "IO_CHUNK") (.prop (.var "p") "n")) (.val (pNumOfNat (IO_CHUNK + p.n)) stX) :=
+        fun stX => peval_binop_add_nat (peval_var (v := pNumOfNat IO_CHUNK) rfl) (hpnAt stX) hIC hnS hIC1
+      have hOff2 : ∀ stX, PEvalTo publicDistProgram (bootedGenv wb) env2 stX
+          (.binop .add (.var "IO_CHUNK") (.binop .mul (.num 2) (.prop (.var "p") "n")))
+          (.val (pNumOfNat (IO_CHUNK + 2 * p.n)) stX) :=
+        fun stX => peval_binop_add_nat (peval_var (v := pNumOfNat IO_CHUNK) rfl)
+          (peval_binop_mul_nat peval_num (hpnAt stX) (by simp [MAX_SAFE]) hnS h2nS) hIC h2nS hIC2
+      apply peval_stmts_cons_next (env1 := env2) (st1 := st1)
+      · apply pexec_expr
+        exact peval_call_randomFillSync
+          (peval_exprs_cons (peval_var (v := .memView) rfl)
+            (peval_exprs_cons (peval_var (v := pNumOfNat IO_CHUNK) rfl)
+              (peval_exprs_cons (hpnAt st) peval_exprs_nil)))
+          hIC hnS htape h1 (by rw [← h1p]; exact hfit1)
+      apply peval_stmts_cons_next (env1 := env2) (st1 := st2)
+      · apply pexec_expr
+        exact peval_call_randomFillSync
+          (peval_exprs_cons (peval_var (v := .memView) rfl)
+            (peval_exprs_cons (hOff1 st1)
+              (peval_exprs_cons (hpnAt st1) peval_exprs_nil)))
+          hIC1 hnS rfl h2 (by dsimp only [st1]; omega)
+      apply peval_stmts_cons_next (env1 := env2) (st1 := st3)
+      · apply pexec_expr
+        exact peval_call_randomFillSync
+          (peval_exprs_cons (peval_var (v := .memView) rfl)
+            (peval_exprs_cons (hOff2 st2)
+              (peval_exprs_cons (hpnAt st2) peval_exprs_nil)))
+          hIC2 hnS rfl h3 (by dsimp only [st2]; omega)
+      apply peval_stmts_cons_next (env1 := env2) (st1 := st4)
+      · apply pexec_expr
+        have h4 := peval_wasmExport_void (prog := publicDistProgram) (genv := bootedGenv wb) (mod := slhDsaModule) (env := env2) (st := st3)
+          (ns := [pid, IO_CHUNK, IO_CHUNK + p.n, IO_CHUNK + 2 * p.n, IO_SK, IO_PK])
+          (peval_var (name := "wasmExports") (v := .wasmExports) rfl)
+          (peval_exprs_cons (peval_var (name := "pid") (v := pNumOfNat pid) rfl)
+            (peval_exprs_cons (peval_var (name := "IO_CHUNK") (v := pNumOfNat IO_CHUNK) rfl)
+              (peval_exprs_cons (hOff1 st3)
+                (peval_exprs_cons (hOff2 st3)
+                  (peval_exprs_cons (peval_var (name := "IO_SK") (v := pNumOfNat IO_SK) rfl)
+                    (peval_exprs_cons (peval_var (name := "IO_PK") (v := pNumOfNat IO_PK) rfl) peval_exprs_nil))))))
+          (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+              rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;>
+                simp [U32_MOD, IO_CHUNK, IO_SK, IO_PK] <;> omega)
+          hmod hkg
+        simpa [st3, st4] using h4
+      let env3 := pEnvDecl env2 "secretKey" (.bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).1)
+      let env4 := pEnvDecl env3 "publicKey" (.bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).2)
+      apply peval_stmts_cons_next (env1 := env3) (st1 := st4)
+      · apply pexec_decl
+        have hskB : PEvalTo publicDistProgram (bootedGenv wb) env2 st4 (.prop (.var "p") "secretKeyBytes")
+            (.val (pNumOfNat (4 * p.n)) st4) := by
+          simpa [paramObjVal, paramObjFields_skBytes] using
+            peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env2) (st := st4)
+              (field := "secretKeyBytes") (peval_var (v := paramObjVal pid) rfl)
+        have hEnd := peval_binop_add_nat (peval_var (name := "IO_SK") (v := pNumOfNat IO_SK) rfl) hskB hISK h4nS hISK4
+        have hsl := peval_mcall_memView_slice (peval_var (name := "memView") (v := .memView) rfl)
+          (peval_exprs_cons (peval_var (name := "IO_SK") (v := pNumOfNat IO_SK) rfl) (peval_exprs_cons hEnd peval_exprs_nil))
+          hISK hISK4 (by omega) (by dsimp only [st4]; rw [hsz4]; simp [IO_SK]; omega)
+        simpa [st4, p, Nat.add_sub_cancel_left, hskOut] using hsl
+      apply peval_stmts_cons_next (env1 := env4) (st1 := st4)
+      · apply pexec_decl
+        have hpkB : PEvalTo publicDistProgram (bootedGenv wb) env3 st4 (.prop (.var "p") "publicKeyBytes")
+            (.val (pNumOfNat (2 * p.n)) st4) := by
+          simpa [paramObjVal, paramObjFields_pkBytes] using
+            peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st4)
+              (field := "publicKeyBytes") (peval_var (v := paramObjVal pid) rfl)
+        have hEnd := peval_binop_add_nat (peval_var (name := "IO_PK") (v := pNumOfNat IO_PK) rfl) hpkB hIPK h2nS hIPK2
+        have hsl := peval_mcall_memView_slice (peval_var (name := "memView") (v := .memView) rfl)
+          (peval_exprs_cons (peval_var (name := "IO_PK") (v := pNumOfNat IO_PK) rfl) (peval_exprs_cons hEnd peval_exprs_nil))
+          hIPK hIPK2 (by omega) (by dsimp only [st4]; rw [hsz4]; simp [IO_PK]; omega)
+        simpa [st4, p, Nat.add_sub_cancel_left, hpkOut] using hsl
+      apply peval_stmts_cons_ret
+      apply pexec_ret
+      exact peval_obj_pair
+        (peval_var (v := .bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).1) rfl)
+        (peval_var (v := .bytes (Spec.slhKeygenInternal p skSeed skPrf pkSeed).2) rfl)
+    · simpa [finallyWipeStmts, hst5eq] using hfin
   · rfl
 
 /-! ### 8.2 signInternal and sign -/
@@ -2601,12 +2722,15 @@ theorem sign_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
         hrbSk6]
   obtain ⟨m10, hsignFin, hc10, hsz10, hsigOut10⟩ :=
     C.sign_finish pid hpid m9 sk addrnd fullMsg hc9 hsz9 hsk haddrndLen (by simpa [fullMsg] using hhmsgDone9) hrbSk9
+  let isHedgedB : Bool := match rmode with | .hedged _ _ => true | _ => false
+  let randJsVal : PVal := match rmode with | .hedged _ _ => .bytes [] | _ => .bytes addrnd
   let env0 := pEnvDecl (pEnvDecl (pEnvDecl (pEnvDecl (bootedGenv wb) "name" (.str (paramNameOfId pid)))
     "message" (.bytes msg)) "secretKey" (.bytes sk)) "options" (.obj optsFields)
   let env1 := pEnvDecl env0 "p" (paramObjVal pid)
   let env2 := pEnvDecl env1 "pid" (pNumOfNat pid)
   let env3 := pEnvDecl env2 "context" (.bytes ctx)
-  let env4 := pEnvDecl env3 "randomness" (.bytes addrnd)
+  let env3h := pEnvDecl env3 "isHedged" (.bool isHedgedB)
+  let env4 := pEnvDecl env3h "randomness" randJsVal
   let st10 : PubState := { stR with
     wasmMem := m10,
     leak := st.leak ++ C.prfInitTrace pid ctx.length 1 ++ streamPrfTrace C pid ctx.length 1 msg.length ++
@@ -2679,7 +2803,7 @@ theorem sign_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
         simp [show ¬ ctx.length > 255 by omega]
       apply pexec_if_false (peval_binop (by decide) (by decide) (peval_prop_bytes_len (peval_var (v := .bytes ctx) rfl)) peval_num hgt)
       exact peval_stmts_nil
-    apply peval_stmts_cons_next (env1 := env4) (st1 := stR)
+    apply peval_stmts_cons_next (env1 := env3h) (st1 := st)
     · apply pexec_decl
       cases rmode with
       | deterministic =>
@@ -2687,51 +2811,88 @@ theorem sign_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
             simpa [hOptRand, SignRandMode.val] using
               peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
                 (field := "randomness") (peval_var (v := .obj optsFields) rfl)
-          have hpn : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "p") "n") (.val (pNumOfNat p.n) st) := by
-            simpa [paramObjVal, paramObjFields_n] using
+          exact peval_binop (by decide) (by decide) hprop peval_undef (by rfl)
+      | hedged rng rest =>
+          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "options") "randomness") (.val .undef st) := by
+            simpa [hOptRand, SignRandMode.val] using
               peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
+                (field := "randomness") (peval_var (v := .obj optsFields) rfl)
+          exact peval_binop (by decide) (by decide) hprop peval_undef evalPBinOp_eq_undef_true
+      | explicit r =>
+          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "options") "randomness") (.val (.bytes r) st) := by
+            simpa [hOptRand, SignRandMode.val] using
+              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
+                (field := "randomness") (peval_var (v := .obj optsFields) rfl)
+          exact peval_binop (by decide) (by decide) hprop peval_undef (evalPBinOp_eq_bytes_undef r)
+    apply peval_stmts_cons_next (env1 := env4) (st1 := st)
+    · apply pexec_decl
+      cases rmode with
+      | deterministic =>
+          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3h st (.prop (.var "options") "randomness") (.val (.str "deterministic") st) := by
+            simpa [hOptRand, SignRandMode.val] using
+              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3h) (st := st)
+                (field := "randomness") (peval_var (v := .obj optsFields) rfl)
+          have hpn : PEvalTo publicDistProgram (bootedGenv wb) env3h st (.prop (.var "p") "n") (.val (pNumOfNat p.n) st) := by
+            simpa [paramObjVal, paramObjFields_n] using
+              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3h) (st := st)
                 (field := "n") (peval_var (v := paramObjVal pid) rfl)
           have hsub := peval_mcall_subarray (peval_var (name := "secretKey") (v := .bytes sk) rfl)
             (peval_exprs_cons (peval_binop_mul_nat peval_num hpn (by simp [MAX_SAFE]) hnS h2nS)
               (peval_exprs_cons (peval_binop_mul_nat peval_num hpn (by simp [MAX_SAFE]) hnS h3nS) peval_exprs_nil))
             h2nS h3nS (by omega) (by omega)
           apply peval_cond_true (peval_binop (by decide) (by decide) hprop peval_str (by rfl))
-          simpa [stR, addrnd, SignRandMode.addrnd, SignRandMode.nextRng, block2_eq_subarray] using hsub
+          simpa [randJsVal, addrnd, SignRandMode.addrnd, block2_eq_subarray] using hsub
       | hedged rng rest =>
-          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "options") "randomness") (.val .undef st) := by
+          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3h st (.prop (.var "options") "randomness") (.val .undef st) := by
             simpa [hOptRand, SignRandMode.val] using
-              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
+              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3h) (st := st)
                 (field := "randomness") (peval_var (v := .obj optsFields) rfl)
-          have hpn : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "p") "n") (.val (pNumOfNat p.n) st) := by
-            simpa [paramObjVal, paramObjFields_n] using
-              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
-                (field := "n") (peval_var (v := paramObjVal pid) rfl)
           apply peval_cond_false (peval_binop (by decide) (by decide) hprop peval_str (evalPBinOp_eq_undef_str "deterministic"))
-          apply peval_cond_true (peval_binop (by decide) (by decide) hprop peval_undef evalPBinOp_eq_undef_true)
-          simpa [stR, addrnd, SignRandMode.addrnd, SignRandMode.nextRng] using
-            peval_call_randomBytes hpn hnS hrm.1 hrm.2
+          apply peval_cond_true (peval_var (name := "isHedged") (v := .bool true) rfl)
+          exact peval_var (name := "EMPTY") (v := .bytes []) rfl
       | explicit r =>
-          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3 st (.prop (.var "options") "randomness") (.val (.bytes r) st) := by
+          have hprop : PEvalTo publicDistProgram (bootedGenv wb) env3h st (.prop (.var "options") "randomness") (.val (.bytes r) st) := by
             simpa [hOptRand, SignRandMode.val] using
-              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3) (st := st)
+              peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env3h) (st := st)
                 (field := "randomness") (peval_var (v := .obj optsFields) rfl)
           apply peval_cond_false (peval_binop (by decide) (by decide) hprop peval_str (evalPBinOp_eq_bytes_str r "deterministic"))
-          apply peval_cond_false (peval_binop (by decide) (by decide) hprop peval_undef (evalPBinOp_eq_bytes_undef r))
-          simpa [stR, addrnd, SignRandMode.addrnd, SignRandMode.nextRng] using hprop
-    apply peval_stmts_cons_next (env1 := env4) (st1 := stR)
-    · apply pexec_expr
-      have hpn : PEvalTo publicDistProgram (bootedGenv wb) env4 stR (.prop (.var "p") "n") (.val (pNumOfNat p.n) stR) := by
-        simpa [paramObjVal, paramObjFields_n] using
-          peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := stR)
-            (field := "n") (peval_var (v := paramObjVal pid) rfl)
-      exact peval_call_user (by decide) (by decide)
-        (peval_exprs_cons (peval_var (v := .bytes addrnd) rfl)
-          (peval_exprs_cons peval_str (peval_exprs_cons hpn peval_exprs_nil)))
-        (assertBytes_ok_exact wb stR addrnd "randomness" p.n haddrndLen hnS)
+          apply peval_cond_false (peval_var (name := "isHedged") (v := .bool false) rfl)
+          simpa [randJsVal, addrnd, SignRandMode.addrnd] using hprop
+    apply peval_stmts_cons_next (env1 := env4) (st1 := st)
+    · cases rmode with
+      | hedged rng rest =>
+          apply pexec_if_false (peval_unop (peval_var (name := "isHedged") (v := .bool true) rfl) rfl)
+          exact peval_stmts_nil
+      | deterministic =>
+          apply pexec_if_true (peval_unop (peval_var (name := "isHedged") (v := .bool false) rfl) rfl)
+          apply peval_stmts_cons_next (env1 := env4) (st1 := st)
+          · apply pexec_expr
+            have hpn : PEvalTo publicDistProgram (bootedGenv wb) env4 st (.prop (.var "p") "n") (.val (pNumOfNat p.n) st) := by
+              simpa [paramObjVal, paramObjFields_n] using
+                peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := st)
+                  (field := "n") (peval_var (v := paramObjVal pid) rfl)
+            exact peval_call_user (by decide) (by decide)
+              (peval_exprs_cons (peval_var (name := "randomness") (v := .bytes addrnd) rfl)
+                (peval_exprs_cons peval_str (peval_exprs_cons hpn peval_exprs_nil)))
+              (assertBytes_ok_exact wb st addrnd "randomness" p.n haddrndLen hnS)
+          exact peval_stmts_nil
+      | explicit r =>
+          apply pexec_if_true (peval_unop (peval_var (name := "isHedged") (v := .bool false) rfl) rfl)
+          apply peval_stmts_cons_next (env1 := env4) (st1 := st)
+          · apply pexec_expr
+            have hpn : PEvalTo publicDistProgram (bootedGenv wb) env4 st (.prop (.var "p") "n") (.val (pNumOfNat p.n) st) := by
+              simpa [paramObjVal, paramObjFields_n] using
+                peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := st)
+                  (field := "n") (peval_var (v := paramObjVal pid) rfl)
+            exact peval_call_user (by decide) (by decide)
+              (peval_exprs_cons (peval_var (name := "randomness") (v := .bytes addrnd) rfl)
+                (peval_exprs_cons peval_str (peval_exprs_cons hpn peval_exprs_nil)))
+              (assertBytes_ok_exact wb st addrnd "randomness" p.n haddrndLen hnS)
+          exact peval_stmts_nil
     apply peval_stmts_cons_ret
     apply pexec_tryFinally_ret (st1 := st10) (envFin2 := env4)
       (st2 := { st with wasmMem := m11, rngTape := rmode.nextRng st, leak := st.leak ++ signTrace C pid ctx.length msg.length })
-    · let st1 : PubState := { stR with wasmMem := m1 }
+    · let st1 : PubState := { st with wasmMem := m1 }
       let st2 : PubState := { stR with wasmMem := m2 }
       let st3 : PubState := { stR with wasmMem := m3 }
       let st5 : PubState := { st4 with wasmMem := m5, leak := st4.leak ++ streamPrfTrace C pid ctx.length 1 msg.length }
@@ -2745,11 +2906,44 @@ theorem sign_verified (C : SlhDsaWasmContract) (wb : List (BitVec 8))
             (peval_exprs_cons (peval_var (v := pNumOfNat IO_SK) rfl) peval_exprs_nil))
           hISK hfitSk
       apply peval_stmts_cons_next (env1 := env4) (st1 := st2)
-      · apply pexec_expr
-        exact peval_mcall_memView_set (peval_var (v := .memView) rfl)
-          (peval_exprs_cons (peval_var (v := .bytes addrnd) rfl)
-            (peval_exprs_cons (peval_var (v := pNumOfNat IO_RAND) rfl) peval_exprs_nil))
-          hIRAND hfitRand
+      · cases rmode with
+        | hedged rng rest =>
+            apply pexec_if_true (peval_var (name := "isHedged") (v := .bool true) rfl)
+            apply peval_stmts_cons_next (env1 := env4) (st1 := st2)
+            · apply pexec_expr
+              have hpn : PEvalTo publicDistProgram (bootedGenv wb) env4 st1 (.prop (.var "p") "n") (.val (pNumOfNat p.n) st1) := by
+                simpa [paramObjVal, paramObjFields_n] using
+                  peval_prop_obj (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := st1)
+                    (field := "n") (peval_var (v := paramObjVal pid) rfl)
+              have hfillR := peval_call_randomFillSync (st := st1) (st1 := st1)
+                (peval_exprs_cons (peval_var (name := "memView") (v := .memView) rfl)
+                  (peval_exprs_cons (peval_var (name := "IO_RAND") (v := pNumOfNat IO_RAND) rfl)
+                    (peval_exprs_cons hpn peval_exprs_nil)))
+                hIRAND hnS hrm.1 hrm.2 (by dsimp only [st1]; omega)
+              simpa [st1, st2, stR, m2, addrnd, SignRandMode.addrnd, SignRandMode.nextRng] using hfillR
+            exact peval_stmts_nil
+        | deterministic =>
+            apply pexec_if_false (peval_var (name := "isHedged") (v := .bool false) rfl)
+            apply peval_stmts_cons_next (env1 := env4) (st1 := st2)
+            · apply pexec_expr
+              have hset := peval_mcall_memView_set (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := st1) (st1 := st1) (st2 := st1)
+                (peval_var (name := "memView") (v := .memView) rfl)
+                (peval_exprs_cons (peval_var (name := "randomness") (v := .bytes addrnd) rfl)
+                  (peval_exprs_cons (peval_var (name := "IO_RAND") (v := pNumOfNat IO_RAND) rfl) peval_exprs_nil))
+                hIRAND hfitRand
+              simpa [st1, st2, stR, m2, SignRandMode.nextRng] using hset
+            exact peval_stmts_nil
+        | explicit r =>
+            apply pexec_if_false (peval_var (name := "isHedged") (v := .bool false) rfl)
+            apply peval_stmts_cons_next (env1 := env4) (st1 := st2)
+            · apply pexec_expr
+              have hset := peval_mcall_memView_set (prog := publicDistProgram) (genv := bootedGenv wb) (env := env4) (st := st1) (st1 := st1) (st2 := st1)
+                (peval_var (name := "memView") (v := .memView) rfl)
+                (peval_exprs_cons (peval_var (name := "randomness") (v := .bytes addrnd) rfl)
+                  (peval_exprs_cons (peval_var (name := "IO_RAND") (v := pNumOfNat IO_RAND) rfl) peval_exprs_nil))
+                hIRAND hfitRand
+              simpa [st1, st2, stR, m2, SignRandMode.nextRng] using hset
+            exact peval_stmts_nil
       apply peval_stmts_cons_next (env1 := env4) (st1 := st3)
       · apply pexec_expr
         exact peval_mcall_memView_set (peval_var (v := .memView) rfl)
@@ -3573,6 +3767,23 @@ theorem verify_rejects_bad_inputs (wb : List (BitVec 8))
   · rfl
 
 /-! ### 8.4 Universal Constant-Time Leakage Corollaries -/
+
+theorem keygen_ct_universal (C : SlhDsaWasmContract) (wb : List (BitVec 8))
+    (pid : Nat) (hpid : pid < 12) :
+    ∃ tr, ∀ (skSeed skPrf pkSeed : Spec.Bytes) (restRng : List (List (BitVec 8))) (st : PubState),
+      skSeed.length = (paramOfId pid).n →
+      skPrf.length = (paramOfId pid).n →
+      pkSeed.length = (paramOfId pid).n →
+      PubStateOK st →
+      st.rngTape = skSeed :: skPrf :: pkSeed :: restRng →
+      ∃ mem',
+        let kp := Spec.slhKeygenInternal (paramOfId pid) skSeed skPrf pkSeed
+        PRunsTo publicDistProgram (bootedGenv wb) "keygen" [.str (paramNameOfId pid)] st
+          (.val (.obj [("secretKey", .bytes kp.1), ("publicKey", .bytes kp.2)])
+            { st with wasmMem := mem', rngTape := restRng, leak := st.leak ++ tr }) ∧
+        PubStateOK { st with wasmMem := mem', rngTape := restRng, leak := st.leak ++ tr } :=
+  ⟨keygenInternalTrace C pid, fun skSeed skPrf pkSeed restRng st h1 h2 h3 hst htape =>
+    keygen_verified C wb pid hpid skSeed skPrf pkSeed restRng h1 h2 h3 st hst htape⟩
 
 theorem keygenInternal_ct_universal (C : SlhDsaWasmContract) (wb : List (BitVec 8))
     (pid : Nat) (hpid : pid < 12) :

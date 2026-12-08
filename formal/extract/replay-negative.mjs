@@ -30,6 +30,13 @@ const cases = [
     target: 'Proofs.PublicDistVerified',
     mutate: (src) => src.replace('if (context.length > 255)', 'if (context.length > 254)'),
   },
+  {
+    name: 'mutate index.ts omit IO_BASE..IO_END finally wipe in keygen',
+    kind: 'public',
+    file: 'src/index.ts',
+    target: 'Proofs.PublicDistVerified',
+    mutate: (src) => src.replace('memView.fill(0, IO_BASE, IO_END);', '/* omitted wipe */'),
+  },
 ];
 
 for (const c of cases) {

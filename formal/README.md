@@ -26,12 +26,12 @@ Verification is organized in five proof layers plus automated build-time checks:
 
 4. **Stateful ECMA-262 verification of the compiled public API (`formal/PublicJS/`, `formal/Proofs/PublicDistVerified.lean`, `formal/extract/dump-public-ast.mjs`):**
    - `dump-public-ast.mjs` parses compiled `dist/params.js`, `dist/slh-dsa-wasm-bytes.js`, and `dist/index.js` directly into `formal/Generated/PublicDistAst.lean`.
-   - `PublicJS/{Syntax,Eval,Rules,ApiProofs}.lean` model stateful execution with real `Wasm.Decode.decodeModule` boot, persistent `WebAssembly.Memory`, `Uint8Array` views, `try/finally` cleanup, an abstract `randomBytes` RNG tape, and `TypeError`/`RangeError` error paths.
+   - `PublicJS/{Syntax,Eval,Rules,ApiProofs}.lean` model stateful execution with real `Wasm.Decode.decodeModule` boot, persistent `WebAssembly.Memory`, `Uint8Array` views, `try/finally` cleanup, an abstract `randomFillSync` RNG tape writing directly into Wasm linear memory (zero JS-heap allocation for ephemeral seeds or hedged randomness), and `TypeError`/`RangeError` error paths.
    - `Proofs/PublicDistVerified.lean` closes all contract parameters with `Wasm.ProofSlhDsa.slhDsaWasmContract` and proves for all 12 parameter sets:
      - `slhDsaWasm_codec_verified` and `publicDist_boots_verified`;
      - `publicDist_getParameters_verified` and `publicDist_getParameters_unknown_throws`;
      - `publicDist_keygenInternal_verified`, `publicDist_keygen_verified`, `publicDist_signInternal_verified`, `publicDist_sign_verified`, `publicDist_sign_context_too_long`, `publicDist_verifyInternal_verified`, `publicDist_verifyInternal_rejects_bad_inputs`, `publicDist_verify_verified`, and `publicDist_verify_rejects_bad_inputs`;
-     - `publicDist_keygenInternal_ct_universal`, `publicDist_signInternal_ct_universal`, and `publicDist_sign_ct_universal`;
+     - `publicDist_keygen_ct_universal`, `publicDist_keygenInternal_ct_universal`, `publicDist_signInternal_ct_universal`, and `publicDist_sign_ct_universal`;
      - `publicDist_roundtrip_internal_complete_verified` and `publicDist_roundtrip_complete_verified` over a single persistent `PubState` (proving `try/finally` hygiene leaves `SlhConstantsOK` and `ScratchZeroFull` intact for subsequent calls).
 
 5. **Retained CoreTS & `CoreJS` reference layer (`formal/Proofs/`, `formal/CoreJS/`, `formal/extract/`):**
@@ -39,11 +39,11 @@ Verification is organized in five proof layers plus automated build-time checks:
 
 ## Build-Time Checks
 
-- `Proofs/AxiomAudit.lean` runs at compile time and verifies that every theorem across `Proofs.*`, `CoreTS.*`, `CoreJS.*`, `PublicJS.*`, and `Wasm.*` (7,566 theorems) depends only on `propext`, `Classical.choice`, and `Quot.sound` (zero `sorry`, no custom axioms).
+- `Proofs/AxiomAudit.lean` runs at compile time and verifies that every theorem across `Proofs.*`, `CoreTS.*`, `CoreJS.*`, `PublicJS.*`, and `Wasm.*` (7,595 theorems) depends only on `propext`, `Classical.choice`, and `Quot.sound` (zero `sorry`, no custom axioms).
 - `wasm_emit --check` verifies `src/slh-dsa-wasm-bytes.ts` matches `Wasm.Encode.encodeModule Wasm.SlhDsaModule.slhDsaModule` byte-for-byte (`12,821` bytes), and `WebAssembly.validate` checks the emitted binary in Node/V8.
 - `dump-public-ast.mjs --check` and `dump-js-ast.mjs --check` verify that `Generated/PublicDistAst.lean` and `Generated/DistAst.lean` match compiled `dist/*.js` with zero drift.
 - `formal/DiffRunner.lean` and `formal/check-differential.mjs` run 101 deterministic vectors (68 `CoreJS` vectors across all 12 parameter sets + `PublicJS` binary-decode boot + 12 `getParameters` + 7 validation/error/rejection paths + 12 decoded-Wasm streaming `PRFmsg`/`Hmsg`/`streamMessage`/`slh_zero_scratch` vectors) through both the compiled Lean interpreters and live Node/V8 + WebAssembly, checking byte-for-byte agreement.
-- `formal/extract/replay-negative.mjs` injects three intentional bugs (two in `src/core.ts` and one in `src/index.ts` mutating the `context.length > 255` bound to `254`), re-extracts the ASTs, and confirms `lake build` rejects all three mutated copies.
+- `formal/extract/replay-negative.mjs` injects four intentional bugs (two in `src/core.ts` and two in `src/index.ts`: mutating `context.length > 255` to `254` and omitting the `memView.fill(0, IO_BASE, IO_END)` wipe), re-extracts the ASTs, and confirms `lake build` rejects all four mutated copies.
 
 ## Running locally
 
@@ -51,12 +51,12 @@ Verification is organized in five proof layers plus automated build-time checks:
 npm run build && npm run typecheck && npm run proof:check
 ```
 
-`npm run proof:check` runs the full pipeline: vendored spec SHA-256 verification, Lean toolchain version check, `wasm_emit --check`, `WebAssembly.validate`, `extract-core.mjs --check`, `extract-core.mjs --self-test`, `dump-js-ast.mjs --check`, `dump-public-ast.mjs --check`, `lake build`, `lake build diff_runner`, the 101-vector Lean-vs-V8+Wasm differential check, and the 3-case negative mutation replay.
+`npm run proof:check` runs the full pipeline: vendored spec SHA-256 verification, Lean toolchain version check, `wasm_emit --check`, `WebAssembly.validate`, `extract-core.mjs --check`, `extract-core.mjs --self-test`, `dump-js-ast.mjs --check`, `dump-public-ast.mjs --check`, `lake build`, `lake build diff_runner`, the 101-vector Lean-vs-V8+Wasm differential check, and the 4-case negative mutation replay.
 
 ## Trust Boundary
 
 The Lean proofs cover the compiled public API (`dist/params.js`, `dist/index.js`), the binary WebAssembly codec (`encodeModule`/`decodeModule`), streaming chunking up to `2^53 - 1` bytes, and all 42 WebAssembly functions directly against `Spec.SlhDsa` with zero unproved contracts or custom axioms. The following remain outside the Lean kernel:
-- Adequacy of `PublicJS`, `CoreJS`, and `Wasm.Eval` operational semantics—and the `dump-public-ast.mjs` / `dump-js-ast.mjs` extractors—to V8/Node's JavaScript and WebAssembly engines (mitigated by `WebAssembly.validate`, `wasm_emit --check`, the 101-vector differential runner, and the 3-case negative mutation replay).
-- Host `WebAssembly.Module` / `WebAssembly.Instance` instantiation and `Uint8Array` memory-view semantics in V8, plus host OS CSPRNG entropy (`node:crypto` `randomBytes`).
+- Adequacy of `PublicJS`, `CoreJS`, and `Wasm.Eval` operational semantics—and the `dump-public-ast.mjs` / `dump-js-ast.mjs` extractors—to V8/Node's JavaScript and WebAssembly engines (mitigated by `WebAssembly.validate`, `wasm_emit --check`, the 101-vector differential runner, and the 4-case negative mutation replay).
+- Host `WebAssembly.Module` / `WebAssembly.Instance` instantiation and `Uint8Array` memory-view semantics in V8, plus host OS CSPRNG entropy (`node:crypto` `randomFillSync`).
 - JIT codegen and CPU microarchitectural timing below the WebAssembly ISA (Wasm guarantees fixed-width integer ops and static linear memory with no JS Smi/HeapNumber representation transitions or `memory.grow`, though the host Wasm compiler and CPU microarchitecture remain outside the formal model).
 - Lean 4 kernel soundness and faithfulness of the vendored `Spec.SlhDsa` and hash specs to FIPS 205, FIPS 180-4, and FIPS 202 (independently tested against 792 NIST ACVP vectors and multi-chunk 1 MiB streaming tests via `npm test`).
