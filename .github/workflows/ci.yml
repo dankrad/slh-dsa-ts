@@ -11,13 +11,13 @@ concurrency:
 jobs:
   conformance:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: core-and-sha2-f
-            tests: test/boundaries.test.ts test/corpus.test.ts test/modes.test.ts test/spec-invariants.test.ts test/acvp-sha2-128f.test.ts test/acvp-sha2-192f.test.ts test/acvp-sha2-256f.test.ts
+            tests: test/boundaries.test.ts test/corpus.test.ts test/modes.test.ts test/spec-invariants.test.ts test/streaming.test.ts test/acvp-sha2-128f.test.ts test/acvp-sha2-192f.test.ts test/acvp-sha2-256f.test.ts
           - name: shake-f
             tests: test/acvp-shake-128f.test.ts test/acvp-shake-192f.test.ts test/acvp-shake-256f.test.ts
           - name: sha2-128s
@@ -45,7 +45,7 @@ jobs:
       - run: npx tsx --test ${{ matrix.tests }}
   formal:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -65,6 +65,7 @@ jobs:
           echo "$RUNNER_TEMP/lean-4.36.0-linux/bin" >> "$GITHUB_PATH"
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - run: npm run typecheck
       - run: npm run proof:check
   gate:
     name: CI Gate

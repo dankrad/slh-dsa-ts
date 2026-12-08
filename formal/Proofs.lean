@@ -6,15 +6,14 @@ import Proofs.Wots
 import Proofs.Xmss
 import Proofs.Fors
 import Proofs.SpecRoundTrip
-import Proofs.U64Pair
-import Proofs.PrimSha256
-import Proofs.PrimSha512
-import Proofs.PrimShake256
+import Wasm.CodecProof
+import Wasm.ProofPrimitives
+import Wasm.ProofSlhDsa
 import Proofs.Primitives
 import Proofs.VerifiedCore
 import Proofs.SlhDsa
-import CoreJS.BridgePrimitives
+import CoreJS.WasmHostBridge
 import CoreJS.BridgeCore
 import Proofs.DistVerified
+import Proofs.PublicDistVerified
 import Proofs.AxiomAudit
-

@@ -9,7 +9,13 @@ name = "Spec"
 name = "CoreTS"
 
 [[lean_lib]]
+name = "Wasm"
+
+[[lean_lib]]
 name = "CoreJS"
+
+[[lean_lib]]
+name = "PublicJS"
 
 [[lean_lib]]
 name = "Generated"
@@ -20,3 +26,7 @@ name = "Proofs"
 [[lean_exe]]
 name = "diff_runner"
 root = "DiffRunner"
+
+[[lean_exe]]
+name = "wasm_emit"
+root = "WasmEmit"

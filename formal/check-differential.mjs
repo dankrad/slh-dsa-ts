@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-/** Differential check: runs Lean CoreJS interpreter on distProgram vs. live Node/V8 on dist/*.js. */
+/** Differential check: runs Lean CoreJS + PublicJS/Wasm interpreters vs. live Node/V8 on dist/*.js. */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as Params from '../dist/params.js';
 import * as Prims from '../dist/primitives.js';
 import * as Core from '../dist/core.js';
+import * as Pub from '../dist/index.js';
+import { SLH_DSA_WASM_BYTES } from '../dist/slh-dsa-wasm-bytes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(__dirname, '.lake/build/bin/diff_runner');
@@ -14,6 +16,13 @@ function mkBytes(n, seed) {
   const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) out[i] = (i * 37 + seed) % 256;
   return out;
+}
+function catchErr(fn) {
+  try {
+    return String(fn());
+  } catch (e) {
+    return e.name + ':' + e.message;
+  }
 }
 const hex = (b) => Buffer.from(b).toString('hex');
 
@@ -72,6 +81,76 @@ expected.push('signCore:badCtx=' + String(Core.signCore(Prims.VERIFIED_PRIMITIVE
 expected.push('verifyCore:badCtx=' + Core.verifyCore(Prims.VERIFIED_PRIMITIVES, Params.SLH_DSA_SHA2_128F, msg16, msg16, mkBytes(256, 1), mkBytes(32, 2)));
 expected.push('verifyInternal:badLen=' + Core.verifyInternalCore(Prims.VERIFIED_PRIMITIVES, Params.SLH_DSA_SHA2_128F, msg16, msg16, mkBytes(32, 2)));
 
+// PublicJS + decoded-Wasm differential vectors (dist/index.js + live WebAssembly.Instance)
+const wasmMod = new WebAssembly.Module(SLH_DSA_WASM_BYTES);
+const wasmInst = new WebAssembly.Instance(wasmMod);
+const wex = wasmInst.exports;
+const wmem = new Uint8Array(wex.memory.buffer);
+const fnExports = WebAssembly.Module.exports(wasmMod).filter((e) => e.kind === 'function');
+expected.push('pub:wasm:funcs=42,exports=' + fnExports.length + ',mem=' + wmem.length);
+
+for (const pname of [
+  'SLH-DSA-SHA2-128s','SLH-DSA-SHA2-128f','SLH-DSA-SHA2-192s','SLH-DSA-SHA2-192f',
+  'SLH-DSA-SHA2-256s','SLH-DSA-SHA2-256f','SLH-DSA-SHAKE-128s','SLH-DSA-SHAKE-128f',
+  'SLH-DSA-SHAKE-192s','SLH-DSA-SHAKE-192f','SLH-DSA-SHAKE-256s','SLH-DSA-SHAKE-256f',
+]) {
+  const p = Pub.getParameters(pname);
+  expected.push('pub:param:' + pname + '=' + [p.n,p.h,p.d,p.hp,p.secretKeyBytes,p.publicKeyBytes,p.signatureBytes].join(','));
+}
+expected.push('pub:getParameters:unknown=' + catchErr(() => Pub.getParameters('SLH-DSA-UNKNOWN')));
+
+const msgShort = mkBytes(37, 55), ctxSample = mkBytes(19, 66);
+const skDummy = mkBytes(64, 12), pkDummy = mkBytes(32, 13), sigDummy = mkBytes(17088, 14);
+expected.push('pub:keygenInternal:badSeed=' + catchErr(() => Pub.keygenInternal('SLH-DSA-SHA2-128f', mkBytes(15, 1), mkBytes(16, 2), mkBytes(16, 3))));
+expected.push('pub:sign:badCtx=' + catchErr(() => Pub.sign('SLH-DSA-SHA2-128f', msgShort, skDummy, { context: mkBytes(256, 1) })));
+expected.push('pub:sign:badSk=' + catchErr(() => Pub.sign('SLH-DSA-SHA2-128f', msgShort, mkBytes(32, 1), {})));
+expected.push('pub:sign:badType=' + catchErr(() => Pub.sign('SLH-DSA-SHA2-128f', 42, skDummy, {})));
+expected.push('pub:verifyInternal:badLen=' + Pub.verifyInternal('SLH-DSA-SHA2-128f', msgShort, mkBytes(100, 1), pkDummy));
+expected.push('pub:verify:badCtx=' + Pub.verify('SLH-DSA-SHA2-128f', msgShort, sigDummy, pkDummy, mkBytes(256, 1)));
+expected.push('pub:verify:badType=' + Pub.verify('SLH-DSA-SHA2-128f', 42, sigDummy, pkDummy, ctxSample));
+
+const IO_CHUNK = 65536, IO_SK = 196608, IO_RAND = 196800, IO_CTX = 196864;
+const ADDR_SLH_R = 17536, ADDR_SLH_DIGEST = 17568;
+const chunk1 = mkBytes(200, 88), chunk2 = mkBytes(150, 99);
+const fullMsg = new Uint8Array(chunk1.length + chunk2.length);
+fullMsg.set(chunk1, 0);
+fullMsg.set(chunk2, chunk1.length);
+
+for (const [label, pid, n, mLen, useCtx] of [
+  ['sha2-128f-raw', 1, 16, 34, 0],
+  ['sha2-128f-ctx', 1, 16, 34, 1],
+  ['sha2-256f-ctx', 5, 32, 49, 1],
+  ['shake-128f-ctx', 7, 16, 34, 1],
+]) {
+  const sk = mkBytes(4 * n, 20 + pid);
+  const rand = mkBytes(n, 40 + pid);
+  const ctx = useCtx === 1 ? ctxSample : new Uint8Array(0);
+  wmem.set(sk, IO_SK);
+  wmem.set(rand, IO_RAND);
+  wmem.set(ctx, IO_CTX);
+  wex.slh_prfmsg_init(pid, IO_SK, IO_RAND, IO_CTX, ctx.length, useCtx);
+  wmem.set(chunk1, IO_CHUNK);
+  wex.slh_stream_update(pid, IO_CHUNK, chunk1.length);
+  wmem.set(chunk2, IO_CHUNK);
+  wex.slh_stream_update(pid, IO_CHUNK, chunk2.length);
+  wex.slh_prfmsg_final(pid);
+  const rBytes = wmem.slice(ADDR_SLH_R, ADDR_SLH_R + n);
+
+  wex.slh_hmsg_init(pid, 0, IO_SK, IO_CTX, ctx.length, useCtx, 1);
+  wmem.set(fullMsg, IO_CHUNK);
+  wex.slh_stream_update(pid, IO_CHUNK, fullMsg.length);
+  wex.slh_hmsg_final(pid);
+  const digBytes = wmem.slice(ADDR_SLH_DIGEST, ADDR_SLH_DIGEST + mLen);
+
+  wex.slh_zero_scratch();
+  const rWiped = wmem.slice(ADDR_SLH_R, ADDR_SLH_R + n).every((b) => b === 0);
+  const digWiped = wmem.slice(ADDR_SLH_DIGEST, ADDR_SLH_DIGEST + mLen).every((b) => b === 0);
+
+  expected.push('pub:stream:' + label + ':R=' + hex(rBytes));
+  expected.push('pub:stream:' + label + ':Hmsg=' + hex(digBytes));
+  expected.push('pub:stream:' + label + ':wiped=' + (rWiped && digWiped));
+}
+
 const actual = execFileSync(BIN, [], { encoding: 'utf8' }).trim().split('\n');
 if (actual.length !== expected.length) {
   console.error('Line count mismatch: Lean=' + actual.length + ' Node=' + expected.length);
@@ -83,5 +162,4 @@ for (let i = 0; i < expected.length; i++) {
     process.exit(1);
   }
 }
-console.log('CoreJS vs. Node/V8 differential check passed (' + expected.length + '/' + expected.length + ' vectors match byte-for-byte).');
-
+console.log('CoreJS + PublicJS/Wasm vs. Node/V8 differential check passed (' + expected.length + '/' + expected.length + ' vectors match byte-for-byte).');

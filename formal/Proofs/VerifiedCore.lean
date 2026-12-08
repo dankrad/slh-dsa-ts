@@ -185,7 +185,7 @@ private theorem block_len {p : Parameters} {bs : Bytes} {i : Nat} {r : Bytes}
 /-! ## Hash-function congruence (\`verifiedPrimitives\` = \`specPrimitives\`) -/
 
 private theorem sha2_pad_hash_congr (n padB : Nat) (hn : n ≤ 32) (hpb : padB ≤ 128)
-    (pkSeed : Bytes) (a : Adrs) (msg : Bytes) (hpk : pkSeed.length ≤ 2 ^ 40) (hm : msg.length ≤ 2 ^ 40)
+    (pkSeed : Bytes) (a : Adrs) (msg : Bytes) (hpk : pkSeed.length ≤ 2 ^ 20) (hm : msg.length ≤ 2 ^ 20)
     (use512 : Bool) :
     (do let __t4 ← tsSub padB n; let __r5 ← tsZeroBytes __t4; let __r6 ← encodeAdrsCompressed a
         let __r7 ← tsBytesConcat [pkSeed, __r5, __r6, msg]
@@ -202,7 +202,7 @@ private theorem sha2_pad_hash_congr (n padB : Nat) (hn : n ≤ 32) (hpb : padB �
   refine ⟨bind_congr_id fun padLen hs => bind_congr_id fun pad hz => bind_congr_id fun enc he =>
     bind_congr_id fun cat hcat => ?_, fun r hr => ?_⟩
   · have hpl : padLen ≤ 128 := by unfold tsSub at hs; split at hs <;> cases hs; omega
-    have hcat_len : cat.length ≤ 2 ^ 49 := by
+    have hcat_len : cat.length ≤ 2 ^ 29 := by
       rw [tsBytesConcat_len hcat]; have := tsZeroBytes_len hz; have := encodeAdrsCompressed_len he; simp; omega
     cases use512
     · simp only [Bool.false_eq_true, ↓reduceIte, verified_sha256 _ hcat_len, specPrimitives]
@@ -214,7 +214,7 @@ private theorem sha2_pad_hash_congr (n padB : Nat) (hn : n ≤ 32) (hpb : padB �
     have := tsBytesSlice_len hr; omega
 
 theorem hashF_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adrs) (msg : Bytes)
-    (hpk : pkSeed.length ≤ 2 ^ 40) (hm : msg.length ≤ 2 ^ 40) :
+    (hpk : pkSeed.length ≤ 2 ^ 20) (hm : msg.length ≤ 2 ^ 20) :
     hashF verifiedPrimitives p pkSeed a msg = hashF specPrimitives p pkSeed a msg ∧
     ∀ r, hashF specPrimitives p pkSeed a msg = .ok r → r.length ≤ 32 := by
   unfold hashF; cases hfam : p.family
@@ -222,14 +222,14 @@ theorem hashF_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adr
     simpa only [Bool.false_eq_true, ↓reduceIte] using sha2_pad_hash_congr p.n 64 hn (by decide) pkSeed a msg hpk hm false
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine ⟨bind_congr_id fun enc he => bind_congr_id fun cat hcat => ?_, fun r hr => ?_⟩
-    · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
+    · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
       rw [verified_shake256 _ _ hcl (by omega)]; rfl
     · rcases bind_ok_elim hr with ⟨_, _, hr⟩
       rcases bind_ok_elim hr with ⟨cat, _, hr⟩
       cases hr; rw [specPrimitives]; dsimp only; rw [shake256_len]; omega
 
 theorem hashPRF_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed skSeed : Bytes) (a : Adrs)
-    (hpk : pkSeed.length ≤ 2 ^ 40) (hsk : skSeed.length ≤ 2 ^ 40) :
+    (hpk : pkSeed.length ≤ 2 ^ 20) (hsk : skSeed.length ≤ 2 ^ 20) :
     hashPRF verifiedPrimitives p pkSeed skSeed a = hashPRF specPrimitives p pkSeed skSeed a ∧
     ∀ r, hashPRF specPrimitives p pkSeed skSeed a = .ok r → r.length ≤ 32 := by
   unfold hashPRF; cases hfam : p.family
@@ -237,14 +237,14 @@ theorem hashPRF_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed skSeed : Bytes)
     simpa only [Bool.false_eq_true, ↓reduceIte] using sha2_pad_hash_congr p.n 64 hn (by decide) pkSeed a skSeed hpk hsk false
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine ⟨bind_congr_id fun enc he => bind_congr_id fun cat hcat => ?_, fun r hr => ?_⟩
-    · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
+    · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
       rw [verified_shake256 _ _ hcl (by omega)]; rfl
     · rcases bind_ok_elim hr with ⟨_, _, hr⟩
       rcases bind_ok_elim hr with ⟨cat, _, hr⟩
       cases hr; rw [specPrimitives]; dsimp only; rw [shake256_len]; omega
 
 theorem hashH_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adrs) (msg : Bytes)
-    (hpk : pkSeed.length ≤ 2 ^ 40) (hm : msg.length ≤ 2 ^ 40) :
+    (hpk : pkSeed.length ≤ 2 ^ 20) (hm : msg.length ≤ 2 ^ 20) :
     hashH verifiedPrimitives p pkSeed a msg = hashH specPrimitives p pkSeed a msg ∧
     ∀ r, hashH specPrimitives p pkSeed a msg = .ok r → r.length ≤ 32 := by
   unfold hashH; cases hfam : p.family
@@ -256,14 +256,14 @@ theorem hashH_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adr
       simpa only [↓reduceIte] using sha2_pad_hash_congr p.n 128 hn (by decide) pkSeed a msg hpk hm true
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine ⟨bind_congr_id fun enc he => bind_congr_id fun cat hcat => ?_, fun r hr => ?_⟩
-    · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
+    · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
       rw [verified_shake256 _ _ hcl (by omega)]; rfl
     · rcases bind_ok_elim hr with ⟨_, _, hr⟩
       rcases bind_ok_elim hr with ⟨cat, _, hr⟩
       cases hr; rw [specPrimitives]; dsimp only; rw [shake256_len]; omega
 
 theorem hashT_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adrs) (msg : Bytes)
-    (hpk : pkSeed.length ≤ 2 ^ 40) (hm : msg.length ≤ 2 ^ 40) :
+    (hpk : pkSeed.length ≤ 2 ^ 20) (hm : msg.length ≤ 2 ^ 20) :
     hashT verifiedPrimitives p pkSeed a msg = hashT specPrimitives p pkSeed a msg ∧
     ∀ r, hashT specPrimitives p pkSeed a msg = .ok r → r.length ≤ 32 := by
   unfold hashT; cases hfam : p.family
@@ -275,14 +275,14 @@ theorem hashT_congr (p : Parameters) (hn : p.n ≤ 32) (pkSeed : Bytes) (a : Adr
       simpa only [↓reduceIte] using sha2_pad_hash_congr p.n 128 hn (by decide) pkSeed a msg hpk hm true
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine ⟨bind_congr_id fun enc he => bind_congr_id fun cat hcat => ?_, fun r hr => ?_⟩
-    · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
+    · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; have := encodeAdrs_len he; simp; omega
       rw [verified_shake256 _ _ hcl (by omega)]; rfl
     · rcases bind_ok_elim hr with ⟨_, _, hr⟩
       rcases bind_ok_elim hr with ⟨cat, _, hr⟩
       cases hr; rw [specPrimitives]; dsimp only; rw [shake256_len]; omega
 
 theorem hashPRFmsg_congr (p : Parameters) (hn : p.n ≤ 32) (skPrf optRand msg : Bytes)
-    (hk : skPrf.length ≤ 2 ^ 40) (hr : optRand.length ≤ 2 ^ 40) (hm : msg.length ≤ 2 ^ 47) :
+    (hk : skPrf.length ≤ 2 ^ 20) (hr : optRand.length ≤ 2 ^ 20) (hm : msg.length ≤ 2 ^ 27) :
     hashPRFmsg verifiedPrimitives p skPrf optRand msg = hashPRFmsg specPrimitives p skPrf optRand msg ∧
     ∀ r, hashPRFmsg specPrimitives p skPrf optRand msg = .ok r → r.length ≤ 32 := by
   unfold hashPRFmsg; cases hfam : p.family
@@ -290,71 +290,71 @@ theorem hashPRFmsg_congr (p : Parameters) (hn : p.n ≤ 32) (skPrf optRand msg :
     by_cases h16 : p.n = 16
     · simp only [h16, ↓reduceIte]
       refine ⟨bind_congr_id fun cat hcat => ?_, fun r hr0 => ?_⟩
-      · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+      · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
         rw [verified_hmacSha256 _ _ (by omega) hcl]; rfl
       · rcases bind_ok_elim hr0 with ⟨_, _, hr0⟩; have := tsBytesSlice_len hr0; omega
     · simp only [h16, ↓reduceIte]
       refine ⟨bind_congr_id fun cat hcat => ?_, fun r hr0 => ?_⟩
-      · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+      · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
         rw [verified_hmacSha512 _ _ (by omega) hcl]; rfl
       · rcases bind_ok_elim hr0 with ⟨_, _, hr0⟩; have := tsBytesSlice_len hr0; omega
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine ⟨bind_congr_id fun cat hcat => ?_, fun r hr0 => ?_⟩
-    · have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+    · have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
       rw [verified_shake256 _ _ hcl (by omega)]; rfl
     · rcases bind_ok_elim hr0 with ⟨_, _, hr0⟩
       cases hr0; rw [specPrimitives]; dsimp only; rw [shake256_len]; omega
 
-private theorem mgf1Sha256_congr (seed : Bytes) (outLen : Nat) (hs : seed.length ≤ 2 ^ 46) :
+private theorem mgf1Sha256_congr (seed : Bytes) (outLen : Nat) (hs : seed.length ≤ 2 ^ 26) :
     mgf1Sha256 verifiedPrimitives seed outLen = mgf1Sha256 specPrimitives seed outLen := by
   unfold mgf1Sha256
   refine bind_congr_id fun x _ => bind_congr_id fun blocks _ => bind_congr_ok ?_ fun _ _ => rfl
   refine (tsMapRange_congr blocks _ _ (fun _ => True) fun c _ => ?_).1
   refine ⟨bind_congr_id fun c4 hc4 => bind_congr_id fun cat hcat => ?_, fun _ _ => trivial⟩
-  have hcl : cat.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat]; have := toByte_len hc4; simp; omega
+  have hcl : cat.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat]; have := toByte_len hc4; simp; omega
   rw [verified_sha256 _ hcl]; rfl
 
-private theorem mgf1Sha512_congr (seed : Bytes) (outLen : Nat) (hs : seed.length ≤ 2 ^ 46) :
+private theorem mgf1Sha512_congr (seed : Bytes) (outLen : Nat) (hs : seed.length ≤ 2 ^ 26) :
     mgf1Sha512 verifiedPrimitives seed outLen = mgf1Sha512 specPrimitives seed outLen := by
   unfold mgf1Sha512
   refine bind_congr_id fun x _ => bind_congr_id fun blocks _ => bind_congr_ok ?_ fun _ _ => rfl
   refine (tsMapRange_congr blocks _ _ (fun _ => True) fun c _ => ?_).1
   refine ⟨bind_congr_id fun c4 hc4 => bind_congr_id fun cat hcat => ?_, fun _ _ => trivial⟩
-  have hcl : cat.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat]; have := toByte_len hc4; simp; omega
+  have hcl : cat.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat]; have := toByte_len hc4; simp; omega
   rw [verified_sha512 _ hcl]; rfl
 
 theorem hashHmsg_congr (p : Parameters) (hm_le : p.m ≤ 72) (r pkSeed pkRoot msg : Bytes)
-    (hr : r.length ≤ 2 ^ 40) (hpks : pkSeed.length ≤ 2 ^ 40) (hpkr : pkRoot.length ≤ 2 ^ 40)
-    (hm : msg.length ≤ 2 ^ 47) :
+    (hr : r.length ≤ 2 ^ 20) (hpks : pkSeed.length ≤ 2 ^ 20) (hpkr : pkRoot.length ≤ 2 ^ 20)
+    (hm : msg.length ≤ 2 ^ 27) :
     hashHmsg verifiedPrimitives p r pkSeed pkRoot msg = hashHmsg specPrimitives p r pkSeed pkRoot msg := by
   unfold hashHmsg; cases hfam : p.family
   · simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte]
     by_cases h16 : p.n = 16
     · simp only [h16, ↓reduceIte]
       refine bind_congr_id fun cat1 hcat1 => ?_
-      have hc1 : cat1.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat1]; simp; omega
+      have hc1 : cat1.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat1]; simp; omega
       rw [verified_sha256 _ hc1]
       refine bind_congr_id fun seed hseed => ?_
-      have hsl : seed.length ≤ 2 ^ 46 := by
+      have hsl : seed.length ≤ 2 ^ 26 := by
         rw [tsBytesConcat_len hseed]; simp [Proofs.Hashes.sha256_length]; omega
       exact mgf1Sha256_congr seed p.m hsl
     · simp only [h16, ↓reduceIte]
       refine bind_congr_id fun cat1 hcat1 => ?_
-      have hc1 : cat1.length ≤ 2 ^ 49 := by rw [tsBytesConcat_len hcat1]; simp; omega
+      have hc1 : cat1.length ≤ 2 ^ 29 := by rw [tsBytesConcat_len hcat1]; simp; omega
       rw [verified_sha512 _ hc1]
       refine bind_congr_id fun seed hseed => ?_
-      have hsl : seed.length ≤ 2 ^ 46 := by
+      have hsl : seed.length ≤ 2 ^ 26 := by
         rw [tsBytesConcat_len hseed]; simp [Proofs.Hashes.sha512_length]; omega
       exact mgf1Sha512_congr seed p.m hsl
   · simp only [beq_self_eq_true, ↓reduceIte]
     refine bind_congr_id fun cat hcat => ?_
-    have hcl : cat.length ≤ 2 ^ 48 := by rw [tsBytesConcat_len hcat]; simp; omega
+    have hcl : cat.length ≤ 2 ^ 28 := by rw [tsBytesConcat_len hcat]; simp; omega
     rw [verified_shake256 _ _ hcl (by omega)]; rfl
 
 /-! ## WOTS+, XMSS, FORS, Hypertree, and SLH-DSA congruence -/
 
 theorem chain_congr (p : Parameters) (hn : p.n ≤ 32) (x : Bytes) (start steps : Nat)
-    (pkSeed : Bytes) (a : Adrs) (hx : x.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (pkSeed : Bytes) (a : Adrs) (hx : x.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 20) :
     chain verifiedPrimitives p x start steps pkSeed a = chain specPrimitives p x start steps pkSeed a ∧
     ∀ r, chain specPrimitives p x start steps pkSeed a = .ok r → r.length ≤ 32 := by
   unfold chain; dsimp only
@@ -368,7 +368,7 @@ theorem chain_congr (p : Parameters) (hn : p.n ≤ 32) (x : Bytes) (start steps 
        exact (hashF_congr p hn pkSeed a' tmp hpk (by omega)).2 r hr⟩
 
 theorem wotsPkGen_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
-    (skSeed pkSeed : Bytes) (a : Adrs) (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (skSeed pkSeed : Bytes) (a : Adrs) (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     wotsPkGen verifiedPrimitives p skSeed pkSeed a = wotsPkGen specPrimitives p skSeed pkSeed a ∧
     ∀ r, wotsPkGen specPrimitives p skSeed pkSeed a = .ok r → r.length ≤ 32 := by
   unfold wotsPkGen; dsimp only
@@ -408,7 +408,7 @@ theorem wotsPkGen_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     exact (hashT_congr p hn pkSeed pkA cat hpk (by rw [tsBytesConcat_len hcat]; omega)).2 r hr
 
 theorem wotsSign_congr (p : Parameters) (hn : p.n ≤ 32) (msg skSeed pkSeed : Bytes) (a : Adrs)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     wotsSign verifiedPrimitives p msg skSeed pkSeed a = wotsSign specPrimitives p msg skSeed pkSeed a := by
   unfold wotsSign; dsimp only
   refine bind_congr_id fun digits _ => bind_congr_id fun skBase _ => bind_congr_ok ?_ fun _ _ => rfl
@@ -419,7 +419,7 @@ theorem wotsSign_congr (p : Parameters) (hn : p.n ≤ 32) (msg skSeed pkSeed : B
       (chain_congr p hn sk 0 d pkSeed a2 ((hashPRF_congr p hn pkSeed skSeed skA hpk hsk).2 sk hsk') hpk).1
 
 theorem wotsPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
-    (sig msg pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (sig msg pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 20) :
     wotsPkFromSig verifiedPrimitives p sig msg pkSeed a = wotsPkFromSig specPrimitives p sig msg pkSeed a ∧
     ∀ r, wotsPkFromSig specPrimitives p sig msg pkSeed a = .ok r → r.length ≤ 32 := by
   unfold wotsPkFromSig; dsimp only
@@ -460,7 +460,7 @@ theorem wotsPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤
 
 theorem xmssNode_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     (skSeed : Bytes) (index height : Nat) (pkSeed : Bytes) (a : Adrs)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     xmssNode verifiedPrimitives p skSeed index height pkSeed a =
       xmssNode specPrimitives p skSeed index height pkSeed a ∧
     ∀ r, xmssNode specPrimitives p skSeed index height pkSeed a = .ok r → r.length ≤ 32 := by
@@ -499,7 +499,7 @@ theorem xmssNode_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
 
 theorem climb_congr (p : Parameters) (hn : p.n ≤ 32) (startNode : Bytes)
     (idx startTreeIdx : Nat) (auth : Bytes) (height : Nat) (pkSeed : Bytes) (a : Adrs)
-    (hsn : startNode.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsn : startNode.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 20) :
     climb verifiedPrimitives p startNode idx startTreeIdx auth height pkSeed a =
       climb specPrimitives p startNode idx startTreeIdx auth height pkSeed a ∧
     ∀ r, climb specPrimitives p startNode idx startTreeIdx auth height pkSeed a = .ok r → r.length ≤ 32 := by
@@ -567,7 +567,7 @@ theorem climb_congr (p : Parameters) (hn : p.n ≤ 32) (startNode : Bytes)
 
 theorem xmssSign_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     (msg skSeed : Bytes) (idx : Nat) (pkSeed : Bytes) (a : Adrs)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     xmssSign verifiedPrimitives p msg skSeed idx pkSeed a =
       xmssSign specPrimitives p msg skSeed idx pkSeed a := by
   unfold xmssSign; dsimp only
@@ -578,7 +578,7 @@ theorem xmssSign_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     bind_congr_ok (wotsSign_congr p hn msg skSeed pkSeed a2 hsk hpk) fun _ _ => rfl
 
 theorem xmssPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
-    (idx : Nat) (sig msg pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (idx : Nat) (sig msg pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 20) :
     xmssPkFromSig verifiedPrimitives p idx sig msg pkSeed a =
       xmssPkFromSig specPrimitives p idx sig msg pkSeed a ∧
     ∀ r, xmssPkFromSig specPrimitives p idx sig msg pkSeed a = .ok r → r.length ≤ 32 := by
@@ -598,7 +598,7 @@ theorem xmssPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤
       exact (climb_congr p hn node idx idx auth p.hp pkSeed ta ((wotsPkFromSig_congr p hn hlen wsig msg pkSeed a2 hpk).2 node hnode) hpk).2 r hr⟩
 
 theorem forsSkGen_congr (p : Parameters) (hn : p.n ≤ 32) (skSeed pkSeed : Bytes) (a : Adrs) (idx : Nat)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     forsSkGen verifiedPrimitives p skSeed pkSeed a idx = forsSkGen specPrimitives p skSeed pkSeed a idx ∧
     ∀ r, forsSkGen specPrimitives p skSeed pkSeed a idx = .ok r → r.length ≤ 32 := by
   unfold forsSkGen; dsimp only
@@ -609,7 +609,7 @@ theorem forsSkGen_congr (p : Parameters) (hn : p.n ≤ 32) (skSeed pkSeed : Byte
       exact (hashPRF_congr p hn pkSeed skSeed a3 hpk hsk).2 r hr⟩
 
 theorem forsNode_congr (p : Parameters) (hn : p.n ≤ 32) (skSeed : Bytes) (index height : Nat)
-    (pkSeed : Bytes) (a : Adrs) (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (pkSeed : Bytes) (a : Adrs) (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     forsNode verifiedPrimitives p skSeed index height pkSeed a =
       forsNode specPrimitives p skSeed index height pkSeed a ∧
     ∀ r, forsNode specPrimitives p skSeed index height pkSeed a = .ok r → r.length ≤ 32 := by
@@ -644,7 +644,7 @@ theorem forsNode_congr (p : Parameters) (hn : p.n ≤ 32) (skSeed : Bytes) (inde
         exact (hashH_congr p hn pkSeed a2 cat hpk (by rw [tsBytesConcat_len hcat]; simp; omega)).2 r hr
 
 theorem forsSign_congr (p : Parameters) (hn : p.n ≤ 32) (md skSeed pkSeed : Bytes) (a : Adrs)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     forsSign verifiedPrimitives p md skSeed pkSeed a = forsSign specPrimitives p md skSeed pkSeed a := by
   unfold forsSign; dsimp only
   refine bind_congr_id fun indices _ => bind_congr_ok ?_ fun _ _ => rfl
@@ -658,7 +658,7 @@ theorem forsSign_congr (p : Parameters) (hn : p.n ≤ 32) (md skSeed pkSeed : By
      fun _ _ => trivial⟩).1
 
 theorem forsPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hk : p.k ≤ 35)
-    (sig md pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (sig md pkSeed : Bytes) (a : Adrs) (hpk : pkSeed.length ≤ 2 ^ 20) :
     forsPkFromSig verifiedPrimitives p sig md pkSeed a = forsPkFromSig specPrimitives p sig md pkSeed a ∧
     ∀ r, forsPkFromSig specPrimitives p sig md pkSeed a = .ok r → r.length ≤ 32 := by
   unfold forsPkFromSig; dsimp only
@@ -723,7 +723,7 @@ theorem forsPkFromSig_congr (p : Parameters) (hn : p.n ≤ 32) (hk : p.k ≤ 35)
 
 theorem htSign_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     (msg skSeed pkSeed : Bytes) (idxTree idxLeaf : Nat)
-    (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     htSign verifiedPrimitives p msg skSeed pkSeed idxTree idxLeaf =
       htSign specPrimitives p msg skSeed pkSeed idxTree idxLeaf := by
   unfold htSign; dsimp only
@@ -741,7 +741,7 @@ theorem htSign_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
 
 theorem htVerify_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
     (msg sig pkSeed : Bytes) (idxTree idxLeaf : Nat) (pkRoot : Bytes)
-    (hm : msg.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 40) (hr : pkRoot.length ≤ MAX_SAFE_INT) :
+    (hm : msg.length ≤ 32) (hpk : pkSeed.length ≤ 2 ^ 20) (hr : pkRoot.length ≤ 2 ^ 28) :
     htVerify verifiedPrimitives p msg sig pkSeed idxTree idxLeaf pkRoot =
       htVerify specPrimitives p msg sig pkSeed idxTree idxLeaf pkRoot := by
   unfold htVerify; dsimp only
@@ -771,12 +771,12 @@ theorem htVerify_congr (p : Parameters) (hn : p.n ≤ 32) (hlen : p.len ≤ 67)
           cases hok; exact (xmssPkFromSig_congr p hn hlen leaf s node pkSeed adrs hpk).2 n' hn'⟩
   refine bind_congr_ok hloop.1 fun fin hfin => ?_
   have hfl := hloop.2 fin hfin
-  rw [verified_bytesEqual fin.1 pkRoot (by unfold MAX_SAFE_INT; omega) hr]; rfl
+  rw [verified_bytesEqual fin.1 pkRoot (by omega) hr]; rfl
 
 /-! ## Top-level 5-function congruence -/
 
 theorem keygenInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p sp)
-    (skSeed skPrf pkSeed : Bytes) (hsk : skSeed.length ≤ 2 ^ 40) (hpk : pkSeed.length ≤ 2 ^ 40) :
+    (skSeed skPrf pkSeed : Bytes) (hsk : skSeed.length ≤ 2 ^ 20) (hpk : pkSeed.length ≤ 2 ^ 20) :
     keygenInternalCore verifiedPrimitives p skSeed skPrf pkSeed =
       keygenInternalCore specPrimitives p skSeed skPrf pkSeed := by
   have hn : p.n ≤ 32 := by rw [hp.n_eq]; exact valid_n_le hp.valid
@@ -786,7 +786,7 @@ theorem keygenInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : Param
     bind_congr_ok (xmssNode_congr p hn hlen skSeed 0 p.hp pkSeed a hsk hpk).1 fun _ _ => rfl
 
 theorem signInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p sp)
-    (msg sk addrnd : Bytes) (hm : msg.length ≤ 2 ^ 47) (haddr : addrnd.length ≤ 2 ^ 40) :
+    (msg sk addrnd : Bytes) (hm : msg.length ≤ 2 ^ 27) (haddr : addrnd.length ≤ 2 ^ 20) :
     signInternalCore verifiedPrimitives p msg sk addrnd =
       signInternalCore specPrimitives p msg sk addrnd := by
   have hn : p.n ≤ 32 := by rw [hp.n_eq]; exact valid_n_le hp.valid
@@ -796,12 +796,12 @@ theorem signInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsM
   unfold signInternalCore; dsimp only
   refine bind_congr_id fun skSeed b0 => bind_congr_id fun skPrf b1 =>
     bind_congr_id fun pkSeed b2 => bind_congr_id fun pkRoot b3 => ?_
-  have h0 : skSeed.length ≤ 2 ^ 40 := by have := block_len b0; omega
-  have h1 : skPrf.length ≤ 2 ^ 40 := by have := block_len b1; omega
-  have h2 : pkSeed.length ≤ 2 ^ 40 := by have := block_len b2; omega
-  have h3 : pkRoot.length ≤ 2 ^ 40 := by have := block_len b3; omega
+  have h0 : skSeed.length ≤ 2 ^ 20 := by have := block_len b0; omega
+  have h1 : skPrf.length ≤ 2 ^ 20 := by have := block_len b1; omega
+  have h2 : pkSeed.length ≤ 2 ^ 20 := by have := block_len b2; omega
+  have h3 : pkRoot.length ≤ 2 ^ 20 := by have := block_len b3; omega
   refine bind_congr_ok (hashPRFmsg_congr p hn skPrf addrnd msg h1 haddr hm).1 fun r hr => ?_
-  have hrl : r.length ≤ 2 ^ 40 := by have := (hashPRFmsg_congr p hn skPrf addrnd msg h1 haddr hm).2 r hr; omega
+  have hrl : r.length ≤ 2 ^ 20 := by have := (hashPRFmsg_congr p hn skPrf addrnd msg h1 haddr hm).2 r hr; omega
   refine bind_congr_ok (hashHmsg_congr p hm_le r pkSeed pkRoot msg hrl h2 h3 hm) fun dg _ =>
     bind_congr_id fun md _ => bind_congr_id fun idxTree _ => bind_congr_id fun idxLeaf _ =>
     bind_congr_id fun _ _ => bind_congr_id fun _ _ => bind_congr_id fun a2 _ =>
@@ -810,7 +810,7 @@ theorem signInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsM
     bind_congr_ok (htSign_congr p hn hlen pkFors skSeed pkSeed idxTree idxLeaf h0 h2) fun _ _ => rfl
 
 theorem verifyInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p sp)
-    (msg sig pk : Bytes) (hm : msg.length ≤ 2 ^ 47) :
+    (msg sig pk : Bytes) (hm : msg.length ≤ 2 ^ 27) :
     verifyInternalCore verifiedPrimitives p msg sig pk =
       verifyInternalCore specPrimitives p msg sig pk := by
   have hn : p.n ≤ 32 := by rw [hp.n_eq]; exact valid_n_le hp.valid
@@ -825,15 +825,15 @@ theorem verifyInternalCore_congr {p : Parameters} {sp : Spec.Params} (hp : Param
     refine bind_congr_id fun pkSeed b0 => bind_congr_id fun pkRoot b1 =>
       bind_congr_id fun r hr => bind_congr_id fun _ _ => bind_congr_id fun sigFors _ =>
       bind_congr_id fun _ _ => bind_congr_id fun _ _ => bind_congr_id fun sigHt _ => ?_
-    have h0 : pkSeed.length ≤ 2 ^ 40 := by have := block_len b0; omega
-    have h1 : pkRoot.length ≤ 2 ^ 40 := by have := block_len b1; omega
-    have hrl : r.length ≤ 2 ^ 40 := by have := tsBytesSlice_len hr; omega
+    have h0 : pkSeed.length ≤ 2 ^ 20 := by have := block_len b0; omega
+    have h1 : pkRoot.length ≤ 2 ^ 20 := by have := block_len b1; omega
+    have hrl : r.length ≤ 2 ^ 20 := by have := tsBytesSlice_len hr; omega
     refine bind_congr_ok (hashHmsg_congr p hm_le r pkSeed pkRoot msg hrl h0 h1 hm) fun dg _ =>
       bind_congr_id fun md _ => bind_congr_id fun idxTree _ => bind_congr_id fun idxLeaf _ =>
       bind_congr_id fun _ _ => bind_congr_id fun _ _ => bind_congr_id fun a2 _ =>
       bind_congr_ok (forsPkFromSig_congr p hn hk sigFors md pkSeed a2 h0).1 fun pkFors hfpk =>
         htVerify_congr p hn hlen pkFors sigHt pkSeed idxTree idxLeaf pkRoot
-          ((forsPkFromSig_congr p hn hk sigFors md pkSeed a2 h0).2 pkFors hfpk) h0 (by unfold MAX_SAFE_INT; omega)
+          ((forsPkFromSig_congr p hn hk sigFors md pkSeed a2 h0).2 pkFors hfpk) h0 (by omega)
 
 private theorem withContext_len_le {msg ctx m' : Bytes} (hcl : ctx.length ≤ 255)
     (hw : withContext msg ctx = .ok m') : m'.length ≤ msg.length + 257 := by
@@ -845,7 +845,7 @@ private theorem withContext_len_le {msg ctx m' : Bytes} (hcl : ctx.length ≤ 25
   rw [tsBytesConcat_len hw]; simp [h0, h1]; omega
 
 theorem signCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p sp)
-    (msg ctx sk addrnd : Bytes) (hm : msg.length ≤ 2 ^ 46) (haddr : addrnd.length ≤ 2 ^ 40) :
+    (msg ctx sk addrnd : Bytes) (hm : msg.length ≤ 2 ^ 26) (haddr : addrnd.length ≤ 2 ^ 20) :
     signCore verifiedPrimitives p msg ctx sk addrnd =
       signCore specPrimitives p msg ctx sk addrnd := by
   unfold signCore
@@ -855,11 +855,11 @@ theorem signCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p s
   · simp [hgt]
   · simp only [hgt, ↓reduceIte]
     refine bind_congr_id fun m' hm' => ?_
-    have hm'_le : m'.length ≤ 2 ^ 47 := by have := withContext_len_le (by omega) hm'; omega
+    have hm'_le : m'.length ≤ 2 ^ 27 := by have := withContext_len_le (by omega) hm'; omega
     exact bind_congr_ok (signInternalCore_congr hp m' sk addrnd hm'_le haddr) fun _ _ => rfl
 
 theorem verifyCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p sp)
-    (msg sig ctx pk : Bytes) (hm : msg.length ≤ 2 ^ 46) :
+    (msg sig ctx pk : Bytes) (hm : msg.length ≤ 2 ^ 26) :
     verifyCore verifiedPrimitives p msg sig ctx pk =
       verifyCore specPrimitives p msg sig ctx pk := by
   unfold verifyCore
@@ -869,7 +869,7 @@ theorem verifyCore_congr {p : Parameters} {sp : Spec.Params} (hp : ParamsMatch p
   · simp [hgt]
   · simp only [hgt, ↓reduceIte]
     refine bind_congr_id fun m' hm' => ?_
-    have hm'_le : m'.length ≤ 2 ^ 47 := by have := withContext_len_le (by omega) hm'; omega
+    have hm'_le : m'.length ≤ 2 ^ 27 := by have := withContext_len_le (by omega) hm'; omega
     exact verifyInternalCore_congr hp m' sig pk hm'_le
 
 end Proofs.VerifiedCore

@@ -606,15 +606,6 @@ partial def solveJsExpr (extraCalls : List (String × Name)) : TacticM Unit := w
         applyNonDep ``eval_var_global
         focus (evalTactic (← `(tactic| js_lookup_none)))
         let gThm? : Option Name := match getStringLit? eArgs[0]! with
-          | some "K256" => some ``distGlobals_K256
-          | some "H256" => some ``distGlobals_H256
-          | some "K512_HI" => some ``distGlobals_K512_HI
-          | some "K512_LO" => some ``distGlobals_K512_LO
-          | some "H512_HI" => some ``distGlobals_H512_HI
-          | some "H512_LO" => some ``distGlobals_H512_LO
-          | some "KECCAK_ROT" => some ``distGlobals_KECCAK_ROT
-          | some "KECCAK_RC_HI" => some ``distGlobals_KECCAK_RC_HI
-          | some "KECCAK_RC_LO" => some ``distGlobals_KECCAK_RC_LO
           | some "VERIFIED_PRIMITIVES" => some ``distGlobals_VERIFIED_PRIMITIVES
           | some "WOTS_HASH" => some ``distGlobals_WOTS_HASH
           | some "WOTS_PK" => some ``distGlobals_WOTS_PK

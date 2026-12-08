@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "test:rust": "tsx scripts/rust-differential.ts",
+    "proof:wasm-emit": "cd formal && lake build wasm_emit && .lake/build/bin/wasm_emit --write",
     "proof:extract": "node formal/extract/extract-core.mjs --write",
     "proof:check": "node formal/check.mjs"
   },

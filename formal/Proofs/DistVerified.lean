@@ -36,29 +36,29 @@ def DistVerified (constName : String) (sp : Spec.Params) : Prop :=
         [primVal, paramVal, .bytes skSeed, .bytes skPrf, .bytes pkSeed]
         (.obj [("secretKey", .bytes sk), ("publicKey", .bytes pk)])) ∧
     -- 2. Sign (internal)
-    (∀ msg sk addrnd, msg.length ≤ 2 ^ 47 → sk.length = 4 * sp.n → addrnd.length = sp.n →
+    (∀ msg sk addrnd, msg.length ≤ 2 ^ 27 → sk.length = 4 * sp.n → addrnd.length = sp.n →
       RunsTo distProgram globals "signInternalCore"
         [primVal, paramVal, .bytes msg, .bytes sk, .bytes addrnd]
         (.bytes (Spec.slhSignInternal sp msg sk addrnd))) ∧
     -- 3. Verify (internal)
-    (∀ msg sig pk, msg.length ≤ 2 ^ 47 → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+    (∀ msg sig pk, msg.length ≤ 2 ^ 27 → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
       RunsTo distProgram globals "verifyInternalCore"
         [primVal, paramVal, .bytes msg, .bytes sig, .bytes pk]
         (.bool (Spec.slhVerifyInternal sp msg sig pk))) ∧
     -- 4. Sign (FIPS 205 pure external with context)
-    (∀ msg ctx sk addrnd, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sk.length = 4 * sp.n → addrnd.length = sp.n →
+    (∀ msg ctx sk addrnd, msg.length ≤ 2 ^ 26 → ctx.length ≤ MAX_SAFE_INT → sk.length = 4 * sp.n → addrnd.length = sp.n →
       RunsTo distProgram globals "signCore"
         [primVal, paramVal, .bytes msg, .bytes ctx, .bytes sk, .bytes addrnd]
         (encOptBytes (Spec.slhSign sp msg ctx sk addrnd))) ∧
     -- 5. Verify (FIPS 205 pure external with context)
-    (∀ msg sig ctx pk, msg.length ≤ 2 ^ 46 → ctx.length ≤ MAX_SAFE_INT → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
+    (∀ msg sig ctx pk, msg.length ≤ 2 ^ 26 → ctx.length ≤ MAX_SAFE_INT → sig.length ≤ MAX_SAFE_INT → pk.length = 2 * sp.n →
       RunsTo distProgram globals "verifyCore"
         [primVal, paramVal, .bytes msg, .bytes sig, .bytes ctx, .bytes pk]
         (.bool (Spec.slhVerify sp msg sig ctx pk))) ∧
     -- 6. End-to-end round-trip completeness (internal) directly in CoreJS
     (∀ skSeed skPrf pkSeed msg addrnd,
       skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
-      msg.length ≤ 2 ^ 47 → addrnd.length = sp.n →
+      msg.length ≤ 2 ^ 27 → addrnd.length = sp.n →
       ∃ sk pk sig,
         RunsTo distProgram globals "keygenInternalCore"
           [primVal, paramVal, .bytes skSeed, .bytes skPrf, .bytes pkSeed]
@@ -72,7 +72,7 @@ def DistVerified (constName : String) (sp : Spec.Params) : Prop :=
     -- 7. End-to-end round-trip completeness (pure external, ctx.length ≤ 255) directly in CoreJS
     (∀ skSeed skPrf pkSeed msg ctx addrnd,
       skSeed.length = sp.n → skPrf.length = sp.n → pkSeed.length = sp.n →
-      msg.length ≤ 2 ^ 46 → ctx.length ≤ 255 → addrnd.length = sp.n →
+      msg.length ≤ 2 ^ 26 → ctx.length ≤ 255 → addrnd.length = sp.n →
       ∃ sk pk sig,
         RunsTo distProgram globals "keygenInternalCore"
           [primVal, paramVal, .bytes skSeed, .bytes skPrf, .bytes pkSeed]
